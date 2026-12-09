@@ -1,0 +1,115 @@
+STEM SPLITTER 1.4
+=================
+Splits songs into separate instrument tracks (stems) and lets you
+practice with them: mute, solo, change volumes, loop a section, and
+export your own practice track (for example, the song without guitar).
+
+Songs can come from files on your computer, or from YouTube and
+Spotify links.
+
+
+UPDATES
+-------
+From version 1.4 the app updates itself: when a new version is out,
+an "Update to x.x" button appears at the top. Click it and the app
+downloads the new files and restarts. Your songs and settings are kept.
+
+The installer is always available at:
+https://github.com/msaligumba-hub/stemsplitter/releases/latest
+
+
+UPDATING FROM AN EARLIER VERSION (manually)
+-------------------------------------------
+1. Close Stem Splitter.
+2. Unzip this version over your existing Stem Splitter folder
+   (choose "Replace the files in the destination").
+3. Run setup.bat again. It keeps what's already installed and only
+   downloads the new parts.
+
+
+FIRST-TIME SETUP
+----------------
+1. Unzip this folder somewhere permanent, e.g.  Documents\StemSplitter
+2. You need Python 3.12 (3.10 and 3.11 also work):
+   https://www.python.org/downloads/windows/
+   During install, tick "Add python.exe to PATH".
+3. Double-click  setup.bat  (about 3.5 GB download, 10-30 minutes).
+   It puts a "Stem Splitter" shortcut on your desktop.
+
+
+ADDING SONGS
+------------
+- Files: click "Add songs..." or drag MP3/WAV/FLAC/M4A files onto the window.
+- Links: paste into the Link box and press Enter (or click "Split link").
+    YouTube / YouTube Music   single songs or whole playlists
+    Spotify                   songs, albums or playlists
+  You can paste several links at once, separated by spaces.
+
+About Spotify links: Spotify's audio is encrypted and can't be downloaded,
+so the app reads the song name and artist from the link and downloads
+the same song from YouTube. Usually it finds the right one, but sometimes
+it may pick a live or different version. If that happens, paste the
+YouTube link of the version you want instead.
+
+Up to 50 songs are taken from a playlist. Everything is split one
+song after another, and finished songs appear in the Song library.
+
+
+WHICH STEMS OPTION?
+-------------------
+Best: 6 stems, RoFormer   (recommended)
+    Vocals, drums, bass, guitar, keys, other. Uses the newest AI models
+    and does two passes: first it pulls out the vocals cleanly, then it
+    splits the band. Much cleaner guitar, keys and bass than Demucs.
+    The first time, it downloads the models once (about 1.6 GB).
+    These models are for non-commercial use, which is fine for
+    practice and church use.
+
+Fast: 6 stems, Demucs     quicker, but more bleed between guitar and keys
+Fast: 4 stems, Demucs     vocals, drums, bass, other (guitar+keys together)
+
+Quality "Max" is slower but a little smoother. "Normal" is fine for practice.
+
+
+VIDEO WINDOW (YouTube and Spotify links)
+----------------------------------------
+With "+ Video" turned on (next to the Link box), the YouTube video is
+downloaded too. Click "Show video" in the mixer to open it.
+
+- Drag the video window to any screen (e.g. the projector or a TV).
+- Double-click it (or press F11) for fullscreen on that screen.
+  Esc leaves fullscreen.
+- The video has no sound of its own: you hear the stems, and the
+  picture follows the mixer (play, pause, seek, skip, A-B loop).
+  So you keep full control of the stems from the main window.
+- Space bar and the arrow keys also work while the video is selected.
+- Songs split from links before version 1.3 show "Get video":
+  click it to download the video for that song.
+
+
+MIXER
+-----
+  Mute / Solo     turn instruments off, or hear only one
+  Sliders         volume per instrument (up to 150%)
+  Set A / Set B   mark a section while playing, then turn on Loop A-B
+  Click the bar   jump to any point (or drag it)
+  << 10s  10s >>  skip back / forward (arrow keys skip 5 seconds)
+  Space bar       play / pause
+  Export mix...   saves exactly what you hear as MP3 or WAV,
+                  e.g. "Way Maker - no guitar.mp3"
+
+Stems are saved as WAV files in  Music\Stem Splitter\<song name>\
+For songs from links, the downloaded audio is kept there too
+(original.m4a or similar).
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+- YouTube links stop working: YouTube changes often. Run
+  "Update YouTube support.bat" and try again.
+- Says "CPU only" at the top: update your NVIDIA driver, then run
+  setup.bat again.
+- "Ran out of memory": close games or video editors, or use a Fast option.
+- The app won't open: run "Stem Splitter (show errors).bat" to see the
+  error. Errors are also saved to  %APPDATA%\StemSplitter\error_log.txt
+- AI models are stored in  %LOCALAPPDATA%\StemSplitter\models

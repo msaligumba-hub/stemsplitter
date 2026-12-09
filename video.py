@@ -1,0 +1,160 @@
+"""
+Floating video window that follows the mixer.
+
+The video is silent: the sound comes from the stems in the mixer, and the
+picture follows the mixer's playback position (play, pause, seek, A-B loop).
+Drag the window to any screen. Double-click (or F11) for fullscreen on that
+screen, Esc to leave fullscreen.
+"""
+from __future__ import annotations
+
+import threading
+import time
+import tkinter as tk
+
+
+class VideoWindow:
+    def __init__(self, root: tk.Tk, path: str, title: str, mixer, keys: dict | None = None,
+                 on_close=None):
+        import cv2
+
+        self.cv2 = cv2
+        self.mixer = mixer
+        self.on_close = on_close
+        self.cap = cv2.VideoCapture(path)
+        if not self.cap.isOpened():
+            raise RuntimeError("Couldn't open the video file.")
+        self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
+        if not (1 < self.fps < 240):
+            self.fps = 30.0
+        self.vw = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
+        self.vh = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
+        self.cur = -1                 # index of the last decoded frame
+        self.raw = None               # last decoded frame (BGR)
+        self.latest = None            # frame ready to show (RGB, window size)
+        self.new_frame = False
+        self.size = (960, 540)
+        self.running = True
+        self.lock = threading.Lock()
+        self.fullscreen = False
+
+        self.top = tk.Toplevel(root)
+        self.top.title(f"{title}  (video)")
+        self.top.configure(bg="black")
+        w = 960
+        h = int(w * self.vh / max(1, self.vw))
+        self.top.geometry(f"{w}x{h}")
+        self.top.minsize(320, 180)
+        self.label = tk.Label(self.top, bg="black", bd=0, highlightthickness=0)
+        self.label.pack(fill="both", expand=True)
+        self.photo = None
+
+        self.top.bind("<Configure>", self._on_resize)
+        self.top.bind("<Double-Button-1>", lambda e: self.toggle_fullscreen())
+        self.top.bind("<F11>", lambda e: self.toggle_fullscreen())
+        self.top.bind("<Escape>", lambda e: self.set_fullscreen(False))
+        for key, fn in (keys or {}).items():
+            self.top.bind(key, lambda e, fn=fn: fn())
+        self.top.protocol("WM_DELETE_WINDOW", self.close)
+
+        self.thread = threading.Thread(target=self._decode_loop, daemon=True)
+        self.thread.start()
+        self.top.after(15, self._show)
+
+    # ---------- window ----------
+    def _on_resize(self, e):
+        if e.widget is self.top and e.width > 10 and e.height > 10:
+            with self.lock:
+                if (e.width, e.height) != self.size:
+                    self.size = (e.width, e.height)
+                    self._prepare()
+
+    def set_fullscreen(self, on: bool):
+        self.fullscreen = on
+        self.top.attributes("-fullscreen", on)
+        self.label.config(cursor="none" if on else "")
+
+    def toggle_fullscreen(self):
+        self.set_fullscreen(not self.fullscreen)
+
+    def lift(self):
+        self.top.deiconify()
+        self.top.lift()
+        self.top.focus_force()
+
+    def close(self):
+        self.running = False
+        try:
+            self.top.destroy()
+        except Exception:
+            pass
+        if self.on_close:
+            self.on_close()
+
+    # ---------- frames ----------
+    def _prepare(self):
+        """Scale the last decoded frame to the window, letterboxed (call with lock held)."""
+        if self.raw is None:
+            return
+        cv2 = self.cv2
+        W, H = self.size
+        h, w = self.raw.shape[:2]
+        scale = min(W / w, H / h)
+        nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
+        interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+        frame = cv2.resize(self.raw, (nw, nh), interpolation=interp)
+        self.latest = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        self.new_frame = True
+
+    def _target_frame(self) -> int:
+        t = self.mixer.position_seconds
+        stream = getattr(self.mixer, "stream", None)
+        if stream is not None and self.mixer.playing:
+            try:
+                lat = stream.latency
+                t -= float(lat[0] if isinstance(lat, (tuple, list)) else lat)
+            except Exception:
+                pass
+        return max(0, int(t * self.fps))
+
+    def _decode_loop(self):
+        cap = self.cap
+        while self.running:
+            target = self._target_frame()
+            if target == self.cur:
+                time.sleep(0.004)
+                continue
+            if target < self.cur or target > self.cur + int(self.fps * 2):
+                # jump (seek, loop, or far behind)
+                cap.set(self.cv2.CAP_PROP_POS_FRAMES, target)
+                self.cur = target - 1
+            # skip frames we don't need to show
+            while self.cur < target - 1 and self.running:
+                if not cap.grab():
+                    break
+                self.cur += 1
+            ok, frame = cap.read()
+            if not ok:
+                time.sleep(0.02)  # past the end of the video
+                self.cur = target
+                continue
+            self.cur = target
+            with self.lock:
+                self.raw = frame
+                self._prepare()
+        cap.release()
+
+    def _show(self):
+        if not self.running:
+            return
+        frame = None
+        with self.lock:
+            if self.new_frame:
+                frame = self.latest
+                self.new_frame = False
+        if frame is not None:
+            from PIL import Image, ImageTk
+
+            self.photo = ImageTk.PhotoImage(Image.fromarray(frame))
+            self.label.config(image=self.photo)
+        self.top.after(12, self._show)

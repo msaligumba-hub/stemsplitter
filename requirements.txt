@@ -1,0 +1,12 @@
+demucs==4.0.1
+audio-separator[cpu]==0.49.1
+audioread
+soundfile>=0.12.1
+sounddevice>=0.4.6
+numpy>=2
+tkinterdnd2
+imageio-ffmpeg
+yt-dlp[default]
+deno
+opencv-python-headless
+pillow
