@@ -19,6 +19,32 @@ import numpy as np
 
 from tools import MODELS_DIR, ffmpeg_exe
 
+def _ensure_diffq():
+    """audio-separator imports the 'diffq' library even though our models never
+    use it. It can't be installed on Macs without Apple's developer tools, so
+    when it's missing we register a stand-in that only errors if actually used."""
+    try:
+        import diffq  # noqa: F401
+    except ImportError:
+        import sys
+        import types
+
+        stub = types.ModuleType("diffq")
+
+        class _NotAvailable:
+            def __init__(self, *a, **k):
+                raise RuntimeError("diffq is not installed (not needed by Stem Splitter's models)")
+
+        def _restore(*a, **k):
+            raise RuntimeError("diffq is not installed (not needed by Stem Splitter's models)")
+
+        stub.DiffQuantizer = stub.UniformQuantizer = _NotAvailable
+        stub.restore_quantized_state = _restore
+        sys.modules["diffq"] = stub
+
+
+_ensure_diffq()
+
 VOCAL_MODEL = "vocals_mel_band_roformer.ckpt"   # ~910 MB, downloaded once
 SIX_STEM_MODEL = "BS-Roformer-SW.ckpt"          # ~700 MB, downloaded once
 
