@@ -1,4 +1,4 @@
 {
-  "version": "1.9",
-  "notes": "- New, simpler look: song list on the left, play controls at the bottom\n- Mixer, Lyrics and Tabs views, with the chord lane always visible\n- Mixing-desk faders with level meters\n- Add song and Settings windows; Show on screen and Export menus\n- Search, rename and delete songs in the library"
+  "version": "1.10",
+  "notes": "- Phones and tablets on the same Wi-Fi can follow the lyrics, chords and tab live, or work as a remote (with a PIN)\n- Show on screen > Phones and tablets on Wi-Fi"
 }

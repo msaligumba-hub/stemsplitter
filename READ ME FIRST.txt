@@ -1,5 +1,5 @@
-STEM SPLITTER 1.9
-=================
+STEM SPLITTER 1.10
+==================
 Splits songs into separate instrument tracks (stems) and lets you
 practice with them: mute, solo, change volumes, loop a section, and
 export your own practice track (for example, the song without guitar).
@@ -146,6 +146,21 @@ another screen.
 Export MIDI opens in Guitar Pro, MuseScore or Songsterr (as notation and
 tab); Export text tab saves a plain text tab. It's made by AI: great for
 learning a part quickly, but check tricky passages by ear.
+
+
+PHONES AND TABLETS (WI-FI)
+--------------------------
+Show on screen > "Phones and tablets on Wi-Fi..." > Start sharing.
+Anyone on the same Wi-Fi opens the address shown (or scans the QR code)
+in their phone's browser - nothing to install. They get:
+  Lyrics   the karaoke lyrics with the current chord
+  Chords   the current and next chord, big
+  Tab      the bass or guitar tab (once you've made it on the laptop)
+  Remote   play/pause, skip, seek, loop, speed, key, mute/solo/volume
+           (needs the 4-digit PIN shown on the laptop)
+Everything follows the laptop live. The first time, Windows may ask to
+allow network access: choose Private networks and click Allow.
+Sharing stops when you click Stop sharing or close the app.
 
 
 VIDEO WINDOW (YouTube and Spotify links)

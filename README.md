@@ -14,6 +14,7 @@ A Windows app that splits songs into separate instrument tracks (vocals, drums, 
 - Tabs: bass lines and guitar solos turned into tab (Basic Pitch), synced to playback; export MIDI or text tab
 - Floating video window that follows the stems, can go fullscreen on a second screen
 - Export your own practice mix (e.g. "no guitar") as MP3 or WAV
+- Phones and tablets on the same Wi-Fi can follow the lyrics, chords and tab, or work as a remote
 - Updates itself automatically
 
 ## Install on Windows

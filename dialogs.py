@@ -176,3 +176,80 @@ class SettingsDialog:
 
     def _updates(self):
         self.app.check_updates_now(self.top)
+
+
+class ShareDialog:
+    """Start/stop sharing on Wi-Fi; shows the address, a QR code and the remote PIN."""
+
+    def __init__(self, app):
+        self.app = app
+        f = app.scale
+        self.top = _dialog(app, "Phones and tablets", int(520 * f), int(560 * f))
+        self.top.resizable(False, False)
+        pad = dict(padx=24)
+        tk.Label(self.top, text="Phones and tablets", bg=BG, fg=TEXT, font=(FONT, 15, "bold")).pack(anchor="w", pady=(20, 2), **pad)
+        tk.Label(self.top, text="Anyone on the same Wi-Fi can open the lyrics, chords and tab on their phone, "
+                                "in sync with this laptop. With the PIN, a phone or tablet also works as a remote.",
+                 bg=BG, fg=MUTED, font=(FONT, 9), justify="left", wraplength=int(470 * f)).pack(anchor="w", **pad)
+        self.body = tk.Frame(self.top, bg=BG)
+        self.body.pack(fill="both", expand=True, pady=(12, 0), **pad)
+        foot = tk.Frame(self.top, bg=BG)
+        foot.pack(fill="x", side="bottom", pady=(0, 18), **pad)
+        self.toggle = FlatButton(foot, "", self._toggle, primary=True)
+        self.toggle.pack(side="right")
+        FlatButton(foot, "Close", self.top.destroy).pack(side="right", padx=8)
+        self.count = tk.Label(foot, text="", bg=BG, fg=DIM, font=(FONT, 9))
+        self.count.pack(side="left")
+        self._qr = None
+        self._render()
+        self._tick()
+
+    def _toggle(self):
+        try:
+            if self.app.share.running:
+                self.app.stop_share()
+            else:
+                self.app.start_share()
+        except Exception as e:
+            messagebox.showerror("Stem Splitter", str(e), parent=self.top)
+        self._render()
+
+    def _render(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+        share = self.app.share
+        if not share.running:
+            self.toggle.config(text="Start sharing")
+            tk.Label(self.body, text="Sharing is off.", bg=BG, fg=TEXT, font=(FONT, 12, "bold")).pack(pady=(40, 4))
+            tk.Label(self.body, text="Click Start sharing. The first time, Windows may ask whether to allow\n"
+                                     "network access: choose Private networks and click Allow.",
+                     bg=BG, fg=MUTED, font=(FONT, 9), justify="center").pack()
+            return
+        self.toggle.config(text="Stop sharing")
+        url = share.url
+        tk.Label(self.body, text="On the phone, open:", bg=BG, fg=MUTED, font=(FONT, 9)).pack()
+        tk.Label(self.body, text=url, bg=BG, fg=TEXT, font=(FONT, 16, "bold")).pack(pady=(0, 8))
+        try:
+            import qrcode
+            from PIL import ImageTk
+
+            img = qrcode.make(url, border=2).convert("RGB").resize((int(220 * self.app.scale),) * 2)
+            self._qr = ImageTk.PhotoImage(img)
+            tk.Label(self.body, image=self._qr, bg=BG).pack()
+            tk.Label(self.body, text="or scan this with the phone's camera", bg=BG, fg=DIM, font=(FONT, 9)).pack(pady=(4, 0))
+        except Exception:
+            pass
+        row = tk.Frame(self.body, bg=BG)
+        row.pack(pady=(14, 0))
+        tk.Label(row, text="Remote PIN", bg=BG, fg=MUTED, font=(FONT, 10)).pack(side="left", padx=(0, 10))
+        tk.Label(row, text=share.pin, bg=PANEL2, fg=TEXT, font=(FONT, 18, "bold"), padx=12).pack(side="left")
+
+    def _tick(self):
+        try:
+            if not self.top.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        n = self.app.share.client_count if self.app.share.running else 0
+        self.count.config(text=(f"{n} device(s) connected" if n else ("Waiting for devices..." if self.app.share.running else "")))
+        self.top.after(1000, self._tick)

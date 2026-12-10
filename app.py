@@ -176,6 +176,9 @@ class App:
         self.tab_windows = {}
         self.tabs_busy = False
         self.levels = []
+        from webshare import WebShare
+        self.share = WebShare(lambda cmd: self.events.put(("remote", cmd)))
+        self.song_rev = 0
 
         self._style()
         self._build()
@@ -296,6 +299,9 @@ class App:
         self.device_lbl = tk.Label(side, text="Starting AI engine...", bg=SIDEBAR, fg=MUTED, font=(FONT, 9),
                                    anchor="w")
         self.device_lbl.pack(fill="x", padx=14)
+        self.share_lbl = tk.Label(side, text="", bg=SIDEBAR, fg="#7bd88f", font=(FONT, 9, "bold"),
+                                  anchor="w", cursor="hand2")
+        self.share_lbl.bind("<Button-1>", lambda e: self.open_share())
         self.update_slot = tk.Frame(side, bg=SIDEBAR)
         self.update_slot.pack(fill="x", padx=14)
         self.update_btn = FlatButton(self.update_slot, "", self.do_update, primary=True)
@@ -455,6 +461,103 @@ class App:
             self.search.insert(0, self.SEARCH_HINT)
             self.search.config(fg=MUTED)
 
+    # --- sharing on Wi-Fi
+    def open_share(self):
+        from dialogs import ShareDialog
+        ShareDialog(self)
+
+    def start_share(self):
+        self.share.start()
+        self._share_song()
+        self.share_lbl.config(text="●  Sharing on Wi-Fi")
+        self.share_lbl.pack(fill="x", padx=14, after=self.device_lbl)
+
+    def stop_share(self):
+        self.share.stop()
+        self.share_lbl.pack_forget()
+
+    def _share_song(self):
+        """Send the song's chords, lyrics and tabs to the phone page (when they change)."""
+        if not self.share.running:
+            return
+        self.song_rev += 1
+        if not self.current:
+            self.share.set_song(None)
+            return
+        semis, flats = self.mixer.semitones, self._flats()
+        song = {"title": self.current["title"], "chords": [], "lyrics": None, "tabs": {}}
+        if self.chord_data:
+            song["chords"] = [[a, b, chordlib.chord_label(r, q, semis, flats)]
+                              for a, b, r, q in self.chord_data["chords"]]
+        if self.lyrics_data:
+            song["lyrics"] = {"lines": self.lyrics_data["lines"], "offset": self.lyrics_data.get("offset", 0.0),
+                              "words": {str(k): v for k, v in self.lyrics_data.get("words", {}).items()}}
+        import tabs as tablib
+        for stem, label in (("bass", "Bass"), ("guitar", "Guitar")):
+            if stem not in self.current["stems"]:
+                continue
+            cached = tablib.load_notes(self.current["folder"], stem)
+            if cached and cached.get("notes"):
+                inst = "bass" if stem == "bass" else "guitar"
+                line = tablib.lead_line(cached["notes"], "low" if inst == "bass" else "high")
+                fing = tablib.fingering(line, inst, semis)
+                song["tabs"][stem] = {"label": label, "strings": tablib.INSTRUMENTS[inst][0],
+                                      "notes": [[round(s0, 3), round(e0, 3), st, fr] for s0, e0, _m, st, fr in fing]}
+        self.share.set_song(song)
+
+    def _share_state(self):
+        if not self.share.running:
+            return
+        m = self.mixer
+        st = {"song_id": self.current["folder"] if self.current else None, "song_rev": self.song_rev}
+        if self.current:
+            d = self.chord_data or {}
+            st.update({
+                "playing": m.playing, "pos": round(m.position_seconds, 3), "dur": round(m.duration_seconds, 3),
+                "speed": m.speed, "semis": m.semitones, "loop": bool(m.loop_on),
+                "key": chordlib.key_label(d["key"], m.semitones) if d.get("key") else "",
+                "bpm": int(round(d["bpm"] * m.speed)) if d.get("bpm") else 0,
+                "stems": [{"label": STEM_LABELS.get(n, n.title()), "color": STEM_COLORS.get(n, ACCENT),
+                           "vol": m.volumes[i], "mute": m.mutes[i], "solo": m.solos[i]}
+                          for i, n in enumerate(m.names)],
+            })
+        self.share.set_state(st)
+
+    def _remote(self, cmd):
+        """A phone or tablet pressed something on the Remote page."""
+        if not self.current:
+            return
+        a, b, act = cmd.get("a"), cmd.get("b"), cmd.get("action")
+        try:
+            if act == "toggle":
+                self.toggle_play()
+            elif act == "skip":
+                self.skip(float(a))
+            elif act == "seek":
+                self.mixer.seek_seconds(float(a))
+            elif act == "loop":
+                self.loop_btn.set(bool(a))
+                self.toggle_loop(bool(a))
+            elif act == "speed":
+                self.change_speed(float(a))
+            elif act == "key":
+                self.change_key(int(a))
+            elif act in ("mute", "solo", "volume"):
+                i = int(a)
+                row = self.stem_rows[i]
+                if act == "mute":
+                    row["mute"].set(bool(b))
+                    self._set_mute(i, bool(b))
+                elif act == "solo":
+                    row["solo"].set(bool(b))
+                    self._set_solo(i, bool(b))
+                else:
+                    v = min(1.5, max(0.0, float(b)))
+                    row["strip"].set(v)
+                    self.mixer.volumes[i] = v
+        except (ValueError, IndexError, TypeError):
+            pass
+
     # --- dialogs
     def open_add_dialog(self):
         from dialogs import AddSongDialog
@@ -549,7 +652,7 @@ class App:
     # --- menus
     def _fill_screen_menu(self, m):
         if not self.current:
-            m.add_command(label="Pick a song first", state="disabled")
+            m.add_command(label="Phones and tablets on Wi-Fi...", command=self.open_share)
             return
         if self._video_path():
             m.add_command(label="Video window", command=self.show_video)
@@ -566,6 +669,9 @@ class App:
                       state="normal" if "bass" in stems else "disabled")
         m.add_command(label="Guitar tab window", command=lambda: self.open_tab("guitar", "guitar", "lead", popout=True),
                       state="normal" if "guitar" in stems else "disabled")
+        m.add_separator()
+        m.add_command(label=("Phones and tablets (sharing on Wi-Fi)..." if self.share.running
+                             else "Phones and tablets on Wi-Fi..."), command=self.open_share)
         m.add_separator()
         m.add_command(label="Tip: drag a window to the projector, then double-click it for fullscreen",
                       state="disabled")
@@ -648,6 +754,7 @@ class App:
         self.current = None
         self.lib.select(None)
         self._set_song_visible(False)
+        self._share_song()
 
     # ---------- engine ----------
     def _start_engine(self):
@@ -670,6 +777,7 @@ class App:
         except queue.Empty:
             pass
         self._tick()
+        self._share_state()
         self.root.after(80, self._poll)
 
     def _handle(self, ev):
@@ -724,6 +832,7 @@ class App:
             if ev[1] == self.render_gen and self.current:
                 self.mixer.apply(ev[4], ev[2], ev[3])
                 self.render_lbl.config(text="")
+                self._share_song()
                 self._update_loop_label_if_any()
         elif kind == "render_error":
             if ev[1] == self.render_gen:
@@ -735,6 +844,7 @@ class App:
                 self.chord_data = ev[2]
                 self.lane.set_chords(ev[2]["chords"])
                 self._update_key_label()
+                self._share_song()
         elif kind == "chords_error":
             self.chord_busy_for = None
             if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
@@ -749,6 +859,7 @@ class App:
                 if self.video_win is not None:
                     self.video_win.set_lyrics_visible(True)
             self.refresh_library()
+            self._share_song()
             self.job_lbl.config(text="Lyrics ready (" + ev[2].get("source", "") + ").")
         elif kind == "lyrics_error":
             self.lyrics_busy = False
@@ -769,6 +880,8 @@ class App:
             self._refresh_tabs_view()
             self._progress(0)
             messagebox.showerror(APP_NAME, "Couldn't make the tab:\n\n" + ev[1])
+        elif kind == "remote":
+            self._remote(ev[1])
         elif kind == "update_available":
             self.update_info = ev[1]
             self.update_btn.config(text=f"⬆  Update to {ev[1]['version']}")
@@ -1121,6 +1234,7 @@ class App:
             self.tab_seg.set_enabled(k, "guitar" in item["stems"])
         self._refresh_tabs_view()
         self._build_rows()
+        self._share_song()
         if self.mixer.error:
             messagebox.showwarning(APP_NAME, "No audio output device found, so playback won't work.\n"
                                    "You can still export mixes.\n\n" + self.mixer.error)
@@ -1326,6 +1440,7 @@ class App:
         if self.current and self.lyrics_data:
             off = self.lyrics_data.get("offset", 0.0) + delta
             self.lyrics_data = lyricslib.set_offset(self.current["folder"], off) or self.lyrics_data
+            self._share_song()
             self.job_lbl.config(text=f"Lyrics timing: {off:+.2f} s")
 
     def edit_lyrics(self):
@@ -1341,6 +1456,7 @@ class App:
         if self.current:
             self.lyrics_data = lyricslib.load(self.current["folder"])
             self._set_lyrics_panel(self.lyrics_data)
+            self._share_song()
 
     def _current_lyrics(self):
         """(timed words of the current line, lyric time, next line) for the highlight."""
@@ -1453,6 +1569,7 @@ class App:
     def _show_tab(self, stem, instrument, mode, notes, popout=False):
         self.tabs_busy = False
         self._refresh_tabs_view()
+        self._share_song()
         if not notes:
             if popout:
                 messagebox.showinfo(APP_NAME, f"No {stem} notes were found in this song.")
@@ -1675,6 +1792,7 @@ class App:
             w.close()
         if self.lyrics_win is not None:
             self.lyrics_win.close()
+        self.share.stop()
         self.mixer.close()
         self.root.destroy()
 

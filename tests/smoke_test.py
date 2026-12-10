@@ -192,6 +192,24 @@ def app_window_step():
     return f"main window, Add song and Settings open fine ({n} songs in the library)"
 
 
+def share_step():
+    import json, urllib.request
+    from webshare import WebShare
+    got = []
+    w = WebShare(got.append)
+    w.start()
+    try:
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        page = op.open(f"http://127.0.0.1:{w.port}/", timeout=10).read()
+        req = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/cmd", data=json.dumps(
+            {"pin": w.pin, "action": "toggle"}).encode(), headers={"Content-Type": "application/json"})
+        op.open(req, timeout=10)
+        assert page.startswith(b"<!doctype html>") and got and got[0]["action"] == "toggle"
+    finally:
+        w.stop()
+    return f"Wi-Fi page served on port {w.port or 'n/a'}, remote command received"
+
+
 def gui_step():
     import tkinter as tk
     import video  # noqa  (the floating video window)
@@ -220,6 +238,7 @@ step("tabs from the bass stem", tabs_step)
 step("lyrics online (LRCLIB)", lyrics_online_step)
 step("lyrics from vocals (Whisper)", lyrics_whisper_step)
 step("version number", version_step)
+step("Wi-Fi sharing", share_step)
 step("window toolkit", gui_step)
 step("app window", app_window_step)
 

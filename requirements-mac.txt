@@ -39,3 +39,4 @@ pedalboard
 mir_eval
 pretty_midi
 openai-whisper
+qrcode
