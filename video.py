@@ -15,7 +15,7 @@ import tkinter as tk
 
 class VideoWindow:
     def __init__(self, root: tk.Tk, path: str, title: str, mixer, keys: dict | None = None,
-                 on_close=None):
+                 on_close=None, chord_fn=None):
         import cv2
 
         self.cv2 = cv2
@@ -48,6 +48,12 @@ class VideoWindow:
         self.label = tk.Label(self.top, bg="black", bd=0, highlightthickness=0)
         self.label.pack(fill="both", expand=True)
         self.photo = None
+        # Chord overlay (press C to show/hide)
+        self.chord_fn = chord_fn
+        self.show_chords = False
+        self.chord_lbl = tk.Label(self.top, text="", bg="#000000", fg="#ffffff",
+                                  font=("Segoe UI", 28, "bold"), padx=16, pady=4)
+        self._chord_tick = 0
 
         self.top.bind("<Configure>", self._on_resize)
         self.top.bind("<Double-Button-1>", lambda e: self.toggle_fullscreen())
@@ -55,6 +61,8 @@ class VideoWindow:
         self.top.bind("<Escape>", lambda e: self.set_fullscreen(False))
         for key, fn in (keys or {}).items():
             self.top.bind(key, lambda e, fn=fn: fn())
+        self.top.bind("<c>", lambda e: self.toggle_chords())
+        self.top.bind("<C>", lambda e: self.toggle_chords())
         self.top.protocol("WM_DELETE_WINDOW", self.close)
 
         self.thread = threading.Thread(target=self._decode_loop, daemon=True)
@@ -76,6 +84,13 @@ class VideoWindow:
 
     def toggle_fullscreen(self):
         self.set_fullscreen(not self.fullscreen)
+
+    def toggle_chords(self):
+        self.show_chords = not self.show_chords and self.chord_fn is not None
+        if self.show_chords:
+            self.chord_lbl.place(relx=0.03, rely=0.95, anchor="sw")
+        else:
+            self.chord_lbl.place_forget()
 
     def lift(self):
         self.top.deiconify()
@@ -112,7 +127,7 @@ class VideoWindow:
         if stream is not None and self.mixer.playing:
             try:
                 lat = stream.latency
-                t -= float(lat[0] if isinstance(lat, (tuple, list)) else lat)
+                t -= float(lat[0] if isinstance(lat, (tuple, list)) else lat) * getattr(self.mixer, "speed", 1.0)
             except Exception:
                 pass
         return max(0, int(t * self.fps))
@@ -157,4 +172,12 @@ class VideoWindow:
 
             self.photo = ImageTk.PhotoImage(Image.fromarray(frame))
             self.label.config(image=self.photo)
+        self._chord_tick += 1
+        if self.show_chords and self._chord_tick % 6 == 0:
+            try:
+                txt = self.chord_fn() or ""
+            except Exception:
+                txt = ""
+            if txt != self.chord_lbl.cget("text"):
+                self.chord_lbl.config(text=txt)
         self.top.after(12, self._show)

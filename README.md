@@ -8,6 +8,8 @@ A Windows app that splits songs into separate instrument tracks (vocals, drums, 
 - AI stem separation on your NVIDIA GPU (BS-RoFormer and Demucs models)
 - Split files, or paste YouTube and Spotify links (songs or playlists)
 - Practice mixer: mute, solo, volume per instrument, seek, A-B loop
+- Speed change without changing pitch, and key change (transpose)
+- Automatic chord, key and BPM detection with a scrolling chord lane
 - Floating video window that follows the stems, can go fullscreen on a second screen
 - Export your own practice mix (e.g. "no guitar") as MP3 or WAV
 - Updates itself automatically

@@ -1,4 +1,4 @@
-STEM SPLITTER 1.4
+STEM SPLITTER 1.5
 =================
 Splits songs into separate instrument tracks (stems) and lets you
 practice with them: mute, solo, change volumes, loop a section, and
@@ -69,6 +69,24 @@ Fast: 6 stems, Demucs     quicker, but more bleed between guitar and keys
 Fast: 4 stems, Demucs     vocals, drums, bass, other (guitar+keys together)
 
 Quality "Max" is slower but a little smoother. "Normal" is fine for practice.
+
+
+SPEED, KEY AND CHORDS
+---------------------
+Speed   - / +   50% to 150% in 5% steps. The pitch stays the same.
+Key     - / +   up or down 6 semitones. The tempo stays the same.
+                Click the number to reset it.
+The change takes a few seconds to prepare (the song keeps playing),
+then switches in at the same spot. Exported mixes include it.
+
+Chords and key are detected automatically for every song (older songs
+the first time you open them). The chord lane scrolls with the song,
+the current chord is highlighted, and chords follow the Key setting,
+so a +2 key change shows the new chords. The song key and BPM are shown
+on the right. Detection is very good on clear songs but not perfect,
+so double-check tricky passages by ear.
+
+In the video window, press C to show the current chord over the video.
 
 
 VIDEO WINDOW (YouTube and Spotify links)

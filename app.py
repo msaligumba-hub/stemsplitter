@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 
 APP_NAME = "Stem Splitter"
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 HERE = Path(__file__).resolve().parent
 CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "StemSplitter"
 CONFIG_FILE = CONFIG_DIR / "settings.json"
@@ -65,6 +65,7 @@ from mixer import Mixer
 from separator import (AUDIO_TYPES, MODELS, QUALITY, STEM_LABELS, Cancelled,
                        list_library)
 import online
+import chords as chordlib
 
 # ---------- look ----------
 BG = "#14161b"
@@ -209,6 +210,52 @@ class Slider(tk.Canvas):
             self.on_release()
 
 
+class ChordLane(tk.Canvas):
+    """Scrolling chord display: the current chord is highlighted under the playhead."""
+    PX_PER_SEC = 70
+
+    def __init__(self, master):
+        super().__init__(master, height=46, bg=PANEL2, highlightthickness=0)
+        self.chords = []
+        self.message = "Chords appear here after a song is loaded."
+        self.bind("<Configure>", lambda e: self.draw(0.0, 0, False))
+
+    def set_chords(self, chords, message=""):
+        self.chords = chords or []
+        self.message = message
+
+    def current(self, t, transpose=0, flats=False):
+        for a, b, root, q in self.chords:
+            if a <= t < b:
+                return chordlib.chord_label(root, q, transpose, flats)
+        return ""
+
+    def draw(self, now, transpose=0, flats=False):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if not self.chords:
+            self.create_text(12, h // 2, text=self.message, fill=MUTED, anchor="w", font=(FONT, 10))
+            return
+        px = self.PX_PER_SEC
+        head = int(w * 0.22)
+        t_lo, t_hi = now - head / px, now + (w - head) / px
+        for a, b, root, q in self.chords:
+            if b < t_lo or a > t_hi:
+                continue
+            x0, x1 = head + (a - now) * px, head + (b - now) * px - 3
+            active = a <= now < b
+            fill = ACCENT if active else LINE
+            self.create_rectangle(x0, 6, x1, h - 6, fill=fill, outline="")
+            label = chordlib.chord_label(root, q, transpose, flats)
+            if q == "N" and not active:
+                continue
+            if active or x1 - x0 > 30:
+                self.create_text(max(x0, 0) + 8, h // 2, text=label, anchor="w",
+                                 fill="#0d1020" if active else TEXT,
+                                 font=(FONT, 15 if active else 11, "bold"))
+        self.create_line(head, 0, head, h, fill=TEXT, width=2)
+
+
 class FlatButton(tk.Label):
     def __init__(self, master, text, command, primary=False, **kw):
         self.normal_bg = ACCENT if primary else PANEL2
@@ -258,6 +305,13 @@ class App:
         self.stem_rows = []
         self.video_win = None
         self.video_busy = False
+        self.speed_target = 1.0
+        self.key_target = 0
+        self.render_gen = 0
+        self.render_cancel = None
+        self.render_after = None
+        self.chord_data = None
+        self.chord_busy_for = None
 
         self._style()
         self._build()
@@ -439,6 +493,28 @@ class App:
                                    command=lambda v: setattr(self.mixer, "master", float(v)))
         self.master_scale.pack(side="right")
 
+        pk = tk.Frame(mix, bg=PANEL)
+        pk.pack(fill="x", padx=14, pady=(0, 6))
+        tk.Label(pk, text="Speed", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
+        FlatButton(pk, "−", lambda: self.change_speed(-0.05)).pack(side="left", padx=(10, 2))
+        self.speed_lbl = tk.Label(pk, text="100%", bg=PANEL, fg=TEXT, width=6, font=(FONT, 10, "bold"), cursor="hand2")
+        self.speed_lbl.pack(side="left")
+        self.speed_lbl.bind("<Button-1>", lambda e: self.change_speed(None))
+        FlatButton(pk, "+", lambda: self.change_speed(0.05)).pack(side="left", padx=2)
+        tk.Label(pk, text="Key", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left", padx=(22, 0))
+        FlatButton(pk, "−", lambda: self.change_key(-1)).pack(side="left", padx=(10, 2))
+        self.key_lbl = tk.Label(pk, text="0", bg=PANEL, fg=TEXT, width=4, font=(FONT, 10, "bold"), cursor="hand2")
+        self.key_lbl.pack(side="left")
+        self.key_lbl.bind("<Button-1>", lambda e: self.change_key(None))
+        FlatButton(pk, "+", lambda: self.change_key(1)).pack(side="left", padx=2)
+        self.render_lbl = tk.Label(pk, text="", bg=PANEL, fg="#ffb347", font=(FONT, 9))
+        self.render_lbl.pack(side="left", padx=12)
+        self.songkey_lbl = tk.Label(pk, text="", bg=PANEL, fg=TEXT, font=(FONT, 10, "bold"))
+        self.songkey_lbl.pack(side="right")
+
+        self.lane = ChordLane(mix)
+        self.lane.pack(fill="x", padx=14, pady=(0, 6))
+
         tk.Frame(mix, bg=LINE, height=1).pack(fill="x", padx=14, pady=(4, 0))
         self.rows_frame = tk.Frame(mix, bg=PANEL)
         self.rows_frame.pack(fill="both", expand=True, padx=14, pady=8)
@@ -507,6 +583,28 @@ class App:
             self.job_bar["value"] = 0
             self._update_video_btn()
             messagebox.showerror(APP_NAME, ev[1])
+        elif kind == "render_progress":
+            if ev[1] == self.render_gen:
+                self.render_lbl.config(text=f"Applying speed/key... {int(ev[2] * 100)}%")
+        elif kind == "render_done":
+            if ev[1] == self.render_gen and self.current:
+                self.mixer.apply(ev[4], ev[2], ev[3])
+                self.render_lbl.config(text="")
+                self._update_loop_label_if_any()
+        elif kind == "render_error":
+            if ev[1] == self.render_gen:
+                self.render_lbl.config(text="")
+                messagebox.showerror(APP_NAME, "Couldn't change speed/key:\n\n" + ev[2])
+        elif kind == "chords_done":
+            self.chord_busy_for = None
+            if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
+                self.chord_data = ev[2]
+                self.lane.set_chords(ev[2]["chords"])
+                self._update_key_label()
+        elif kind == "chords_error":
+            self.chord_busy_for = None
+            if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
+                self.lane.set_chords([], "Couldn't detect chords for this song.")
         elif kind == "update_available":
             self.update_info = ev[1]
             self.update_btn.config(text=f"⬆  Update to {ev[1]['version']}")
@@ -708,6 +806,12 @@ class App:
                             log_error(traceback.format_exc())
                     if extra:
                         update_meta(str(folder), **extra)
+                    try:
+                        say(name + more)("Detecting chords and key...")
+                        stems_now = json.loads((Path(folder) / "stems.json").read_text(encoding="utf-8"))["stems"]
+                        chordlib.analyze(str(folder), stems_now, prog)
+                    except Exception:
+                        log_error(traceback.format_exc())  # chords are optional
                     done += 1
                     self.events.put(("song_done", str(folder)))
                 except (Cancelled, online.Cancelled):
@@ -810,6 +914,11 @@ class App:
         self.loop_lbl.config(text="")
         self.mixer.master = self.master_scale.get()
         self.export_btn.set_enabled(True)
+        self.speed_target, self.key_target = 1.0, 0
+        self.render_gen += 1
+        self.render_lbl.config(text="")
+        self._update_practice_labels()
+        self._load_chords(item)
         self._build_rows()
         if self.mixer.error:
             messagebox.showwarning(APP_NAME, "No audio output device found, so playback won't work.\n"
@@ -858,6 +967,106 @@ class App:
             self.mixer.solos[i] = False
             self.mixer.volumes[i] = 1.0
 
+    # ---------- speed / key ----------
+    def _update_practice_labels(self):
+        self.speed_lbl.config(text=f"{int(round(self.speed_target * 100))}%")
+        k = self.key_target
+        self.key_lbl.config(text=(f"+{k}" if k > 0 else str(k)))
+        self._update_key_label()
+
+    def change_speed(self, delta):
+        if not self.current:
+            return
+        self.speed_target = 1.0 if delta is None else round(min(1.5, max(0.5, self.speed_target + delta)), 2)
+        self._update_practice_labels()
+        self._schedule_render()
+
+    def change_key(self, delta):
+        if not self.current:
+            return
+        self.key_target = 0 if delta is None else int(min(6, max(-6, self.key_target + delta)))
+        self._update_practice_labels()
+        self._schedule_render()
+
+    def _schedule_render(self):
+        if self.render_after:
+            self.root.after_cancel(self.render_after)
+        self.render_after = self.root.after(450, self._start_render)
+
+    def _start_render(self):
+        self.render_after = None
+        speed, semis = self.speed_target, self.key_target
+        m = self.mixer
+        if (speed, semis) == (m.speed, m.semitones):
+            self.render_lbl.config(text="")
+            return
+        if self.render_cancel:
+            self.render_cancel.set()
+        self.render_gen += 1
+        gen = self.render_gen
+        cancel = threading.Event()
+        self.render_cancel = cancel
+        self.render_lbl.config(text="Applying speed/key... 0%")
+
+        def work():
+            try:
+                data = m.render(speed, semis,
+                                progress=lambda p: self.events.put(("render_progress", gen, p)),
+                                cancel=cancel)
+                if data is not None:
+                    self.events.put(("render_done", gen, speed, semis, data))
+            except Exception as e:
+                log_error(traceback.format_exc())
+                self.events.put(("render_error", gen, str(e)))
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- chords ----------
+    def _flats(self):
+        key = (self.chord_data or {}).get("key")
+        return chordlib.uses_flats(key, self.mixer.semitones) if key else False
+
+    def _update_key_label(self):
+        d = self.chord_data
+        if not d or not d.get("key"):
+            self.songkey_lbl.config(text="")
+            return
+        k = d["key"]
+        txt = f"Key {chordlib.key_label(k)}"
+        if self.key_target:
+            txt += f"  →  {chordlib.key_label(k, self.key_target)}"
+        if d.get("bpm"):
+            txt += f"   ·   {int(round(d['bpm'] * self.speed_target))} BPM"
+        self.songkey_lbl.config(text=txt)
+
+    def _load_chords(self, item):
+        self.chord_data = chordlib.load(item["folder"])
+        if self.chord_data:
+            self.lane.set_chords(self.chord_data["chords"])
+        else:
+            self.lane.set_chords([], "Detecting chords...")
+            self._detect_chords(item)
+        self._update_key_label()
+
+    def _detect_chords(self, item):
+        folder = item["folder"]
+        if self.chord_busy_for == folder:
+            return
+        self.chord_busy_for = folder
+
+        def work():
+            try:
+                res = chordlib.analyze(folder, item["stems"])
+                self.events.put(("chords_done", folder, res))
+            except Exception as e:
+                log_error(traceback.format_exc())
+                self.events.put(("chords_error", folder, str(e)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _current_chord_text(self):
+        if not self.chord_data:
+            return ""
+        return self.lane.current(self.mixer.position_seconds, self.mixer.semitones, self._flats())
+
     # ---------- video ----------
     def _video_path(self):
         if self.current and self.current.get("video"):
@@ -891,7 +1100,8 @@ class App:
                 keys = {"<space>": self.toggle_play, "<Left>": lambda: self.skip(-5),
                         "<Right>": lambda: self.skip(5)}
                 self.video_win = VideoWindow(self.root, str(path), self.current["title"], self.mixer,
-                                             keys=keys, on_close=self._video_closed)
+                                             keys=keys, on_close=self._video_closed,
+                                             chord_fn=self._current_chord_text)
             except Exception as e:
                 log_error(traceback.format_exc())
                 messagebox.showerror(APP_NAME, f"Couldn't open the video:\n\n{e}")
@@ -966,10 +1176,14 @@ class App:
         self.mixer.loop_on = on
         self._update_loop_label()
 
+    def _update_loop_label_if_any(self):
+        if self.mixer.loop_on:
+            self._update_loop_label()
+
     def _update_loop_label(self):
         m = self.mixer
-        self.loop_lbl.config(text=f"A {fmt_time(m.loop_a / m.sr)}  →  B {fmt_time(m.loop_b / m.sr)}")
-        self.pos_scale.region = (m.loop_a / m.sr, m.loop_b / m.sr) if m.loop_on else None
+        self.loop_lbl.config(text=f"A {fmt_time(m.loop_a_sec)}  →  B {fmt_time(m.loop_b_sec)}")
+        self.pos_scale.region = (m.loop_a_sec, m.loop_b_sec) if m.loop_on else None
         self.pos_scale.redraw()
 
     def _tick(self):
@@ -981,6 +1195,7 @@ class App:
         shown = self.pos_scale.get() if self.dragging_pos else m.position_seconds
         self.time_lbl.config(text=f"{fmt_time(shown)} / {fmt_time(m.duration_seconds)}")
         self.play_btn.config(text="❚❚  Pause" if m.playing else "▶  Play")
+        self.lane.draw(shown, m.semitones, self._flats())
 
     def export_mix(self):
         if not self.current or not self.export_btn.enabled:
@@ -994,6 +1209,11 @@ class App:
             suffix = f"{on[0]} only"
         else:
             suffix = "no " + " no ".join(off)
+        m = self.mixer
+        if m.speed != 1.0:
+            suffix += f", {int(round(m.speed * 100))}% speed"
+        if m.semitones:
+            suffix += f", key {'+' if m.semitones > 0 else ''}{m.semitones}"
         path = filedialog.asksaveasfilename(
             title="Export mix", initialdir=self.current["folder"],
             initialfile=f"{self.current['title']} - {suffix}.mp3",

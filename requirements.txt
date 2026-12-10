@@ -10,3 +10,4 @@ yt-dlp[default]
 deno
 opencv-python-headless
 pillow
+pedalboard

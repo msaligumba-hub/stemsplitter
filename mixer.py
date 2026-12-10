@@ -25,10 +25,18 @@ class Mixer:
         self.solos: list[bool] = []
         self.master = 1.0
         self.loop_on = False
-        self.loop_a = 0
+        self.loop_a = 0          # loop points in samples of the buffer being played
         self.loop_b = 0
+        self.loop_a_sec = 0.0    # loop points in song time
+        self.loop_b_sec = 0.0
         self.stream = None
         self.error: str | None = None
+        # speed / key
+        self.orig_data: np.ndarray | None = None
+        self.orig_length = 0
+        self.speed = 1.0
+        self.semitones = 0
+        self._cache: dict = {}
 
     # ---------- loading ----------
     def load(self, folder: str, stems: list[str]):
@@ -51,6 +59,10 @@ class Mixer:
         with self.lock:
             self.names = list(stems)
             self.data = data
+            self.orig_data = data
+            self.orig_length = n
+            self.speed, self.semitones = 1.0, 0
+            self._cache = {(1.0, 0): data}
             self.sr = sr
             self.length = n
             self.pos = 0
@@ -59,7 +71,8 @@ class Mixer:
             self.mutes = [False] * len(stems)
             self.solos = [False] * len(stems)
             self.loop_on = False
-            self.loop_a, self.loop_b = 0, n
+            self.loop_a_sec, self.loop_b_sec = 0.0, n / sr
+            self._update_loop_samples()
         self._open_stream()
 
     def _open_stream(self):
@@ -142,26 +155,84 @@ class Mixer:
             self.playing = False
             self.pos = self.loop_a if self.loop_on else 0
 
+    # Times below are SONG time (as in the original recording), whatever the speed.
     def seek_seconds(self, sec: float):
         with self.lock:
-            self.pos = int(max(0, min(self.length - 1, sec * self.sr)))
+            self.pos = int(max(0, min(self.length - 1, sec / self.speed * self.sr)))
 
     @property
     def position_seconds(self) -> float:
-        return self.pos / self.sr if self.sr else 0.0
+        return self.pos / self.sr * self.speed if self.sr else 0.0
 
     @property
     def duration_seconds(self) -> float:
-        return self.length / self.sr if self.sr else 0.0
+        return self.orig_length / self.sr if self.sr else 0.0
+
+    def _update_loop_samples(self):
+        self.loop_a = int(max(0, self.loop_a_sec / self.speed * self.sr))
+        self.loop_b = int(min(self.length, self.loop_b_sec / self.speed * self.sr))
+        if self.loop_b <= self.loop_a:
+            self.loop_b = self.length
 
     def set_loop(self, a_sec: float | None = None, b_sec: float | None = None):
         with self.lock:
             if a_sec is not None:
-                self.loop_a = int(max(0, a_sec * self.sr))
+                self.loop_a_sec = max(0.0, a_sec)
             if b_sec is not None:
-                self.loop_b = int(min(self.length, b_sec * self.sr))
-            if self.loop_b <= self.loop_a:
-                self.loop_b = self.length
+                self.loop_b_sec = min(self.duration_seconds, b_sec)
+            if self.loop_b_sec <= self.loop_a_sec:
+                self.loop_b_sec = self.duration_seconds
+            self._update_loop_samples()
+
+    # ---------- speed / key ----------
+    def render(self, speed: float, semitones: int, progress=lambda p: None, cancel=None) -> np.ndarray:
+        """Make a speed/key-changed copy of every stem (runs in a background thread).
+        Uses Rubber Band (via Pedalboard): tempo changes keep the pitch, key
+        changes keep the tempo."""
+        key = (round(speed, 3), int(semitones))
+        if key in self._cache:
+            return self._cache[key]
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        import pedalboard
+
+        src, sr = self.orig_data, self.sr
+        done = [0]
+
+        def one(i):
+            if cancel is not None and cancel.is_set():
+                return None
+            out = pedalboard.time_stretch(np.ascontiguousarray(src[i].T), sr, stretch_factor=speed,
+                                          pitch_shift_in_semitones=float(semitones), high_quality=False)
+            done[0] += 1
+            progress(done[0] / len(src))
+            return out
+
+        workers = max(1, min(len(src), (os.cpu_count() or 2)))
+        with ThreadPoolExecutor(workers) as ex:
+            outs = list(ex.map(one, range(len(src))))
+        if any(o is None for o in outs):
+            return None
+        m = min(o.shape[1] for o in outs)
+        data = np.empty((len(outs), m, 2), dtype=np.float32)
+        for i, o in enumerate(outs):
+            data[i] = o[:, :m].T
+        # keep the original plus the two most recent versions
+        for k in [k for k in self._cache if k != (1.0, 0)][:-1]:
+            self._cache.pop(k, None)
+        self._cache[key] = data
+        return data
+
+    def apply(self, data: np.ndarray, speed: float, semitones: int):
+        """Swap in a rendered version, keeping the same spot in the song."""
+        with self.lock:
+            t = self.position_seconds
+            self.data = data
+            self.speed = speed
+            self.semitones = semitones
+            self.length = data.shape[1]
+            self.pos = int(max(0, min(self.length - 1, t / speed * self.sr)))
+            self._update_loop_samples()
 
     # ---------- export ----------
     def export(self, path: str, progress=lambda p: None):
