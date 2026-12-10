@@ -22,16 +22,21 @@ writeFileSync("/tmp/Test Band - Test Song.wav", Buffer.concat([hdr, Buffer.from(
 const srv = spawn("python3", ["-m", "http.server", "8800", "--bind", "127.0.0.1"], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 1000));
 const browser = await puppeteer.launch({ headless: "new", protocolTimeout: 30 * 60 * 1000, args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
-let failed = false;
+let failed = false, lastSeen = "starting", warnings = 0;
+const progress = (msg) => { lastSeen = msg; console.log("  " + msg); if (warnings < 9) { warnings++; console.log(`::warning title=progress::${msg.slice(0, 500)}`); } };
+setTimeout(() => { console.log(`::error title=FAIL watchdog::no result after 20 min; last step: ${lastSeen}`); process.exit(1); }, 20 * 60 * 1000).unref();
+const ev = (fn, ms = 60000) => Promise.race([page.evaluate(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("page froze for " + ms / 1000 + "s; last: " + lastSeen)), ms))]);
+let page;
 const check = (name, ok, info) => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${info}`);
   console.log(`::${ok ? "notice" : "error"} title=${ok ? "PASS" : "FAIL"} ${name}::${String(info).replace(/\n/g, " ").slice(0, 900)}`);
   if (!ok) failed = true;
 };
 try {
-  const page = await browser.newPage();
+  page = await browser.newPage();
+  page.on("workercreated", (w) => progress("worker started " + w.url().split("/").pop()));
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => { if (/WebGPU|error/i.test(m.text())) console.log("  console:", m.text()); });
+  page.on("console", (m) => console.log("  console:", m.text().slice(0, 300)));
   await page.goto("http://127.0.0.1:8800/docs/index.html?prefer=wasm", { waitUntil: "load" });
   await new Promise((r) => setTimeout(r, 2500));   // the cross-origin-isolation helper may reload the page once
   const iso = await page.evaluate(() => window.crossOriginIsolated);
@@ -39,15 +44,17 @@ try {
   const lrclib = await page.evaluate(async () => { try { const r = await fetch("https://lrclib.net/api/search?q=amazing+grace"); const j = await r.json(); return j.length; } catch (e) { return "blocked: " + e.message; } });
   check("lyrics service reachable from the page", typeof lrclib === "number" && lrclib > 0, `${lrclib} results`);
   const t0 = Date.now();
+  progress("page ready, isolated=" + iso);
   await (await page.$("#file")).uploadFile("/tmp/Test Band - Test Song.wav");
   let last = "";
   for (;;) {
-    const st = await page.evaluate(() => ({ done: !!(window.__ss && window.__ss.S.buffers.length),
+    const st = await ev(() => ({ done: !!(window.__ss && window.__ss.S.buffers.length),
       status: (document.querySelector("#workStatus") || {}).textContent || "",
       detail: (document.querySelector("#workDetail") || {}).textContent || "" }));
     if (st.done) break;
     const line = `${st.status} ${st.detail}`.trim();
-    if (line !== last) { console.log(`  [${Math.round((Date.now() - t0) / 1000)}s] ${line}`); last = line; }
+    if (line.replace(/\d+%.*/, "") !== last.replace(/\d+%.*/, "")) progress(`[${Math.round((Date.now() - t0) / 1000)}s] ${line}`); else console.log(`  [${Math.round((Date.now() - t0) / 1000)}s] ${line}`);
+    last = line;
     if (/error|failed/i.test(st.status)) throw new Error(line);
     if (Date.now() - t0 > 25 * 60 * 1000) throw new Error("split took over 25 minutes; last: " + line);
     await new Promise((r) => setTimeout(r, 5000));
