@@ -21,7 +21,7 @@ writeFileSync("/tmp/Test Band - Test Song.wav", Buffer.concat([hdr, Buffer.from(
 
 const srv = spawn("python3", ["-m", "http.server", "8800", "--bind", "127.0.0.1"], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 1000));
-const browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+const browser = await puppeteer.launch({ headless: "new", protocolTimeout: 30 * 60 * 1000, args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
 let failed = false;
 const check = (name, ok, info) => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${info}`);
@@ -40,11 +40,21 @@ try {
   check("lyrics service reachable from the page", typeof lrclib === "number" && lrclib > 0, `${lrclib} results`);
   const t0 = Date.now();
   await (await page.$("#file")).uploadFile("/tmp/Test Band - Test Song.wav");
-  await page.waitForFunction(() => window.__ss && window.__ss.S.buffers.length, { timeout: 25 * 60 * 1000, polling: 2000 });
+  let last = "";
+  for (;;) {
+    const st = await page.evaluate(() => ({ done: !!(window.__ss && window.__ss.S.buffers.length),
+      status: (document.querySelector("#workStatus") || {}).textContent || "",
+      detail: (document.querySelector("#workDetail") || {}).textContent || "" }));
+    if (st.done) break;
+    const line = `${st.status} ${st.detail}`.trim();
+    if (line !== last) { console.log(`  [${Math.round((Date.now() - t0) / 1000)}s] ${line}`); last = line; }
+    if (/error|failed/i.test(st.status)) throw new Error(line);
+    if (Date.now() - t0 > 25 * 60 * 1000) throw new Error("split took over 25 minutes; last: " + line);
+    await new Promise((r) => setTimeout(r, 5000));
+  }
   const secs = Math.round((Date.now() - t0) / 1000);
   const r = await page.evaluate(async () => {
     const S = window.__ss.S, n = S.buffers[0].length, rms = (d) => Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length);
-    const res = await fetch("/tmp-song.wav").catch(() => null);
     const out = {}; S.names.forEach((nm, i) => out[nm] = +rms(S.buffers[i].getChannelData(0)).toFixed(4));
     let finite = true; for (const b of S.buffers) { const d = b.getChannelData(0); for (let i = 0; i < d.length; i += 997) if (!Number.isFinite(d[i])) finite = false; }
     return { rms: out, finite, names: S.names.length, chords: S.chords.length, key: S.key, bpm: S.bpm, backend: S.backend };
