@@ -67,7 +67,11 @@ async function getSession(prefer, overrideUrl) {
     } catch (e) { post("log", { text: "WebGPU not usable, using the processor: " + e.message }); session = null; }
   }
   const buf = await fetchModel(MODELS.wasm, "136 MB, processor");
+  post("status", { text: "Starting the AI model..." });
+  const t = Date.now();
+  post("log", { text: `creating processor session, ${ort.env.wasm.numThreads} threads, ${buf.byteLength} bytes` });
   session = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+  post("log", { text: `session ready in ${((Date.now() - t) / 1000).toFixed(1)} s` });
   backend = "wasm"; return session;
 }
 
@@ -86,7 +90,9 @@ async function separate(left, right) {
     input.fill(0);
     input.set(left.subarray(s, s + len), 0);
     input.set(right.subarray(s, s + len), SEG);
+    const t = Date.now();
     const res = await session.run({ mix: new ort.Tensor("float32", input, [1, 2, SEG]) });
+    post("log", { text: `part ${k + 1}/${starts.length} took ${((Date.now() - t) / 1000).toFixed(1)} s` });
     const y = res.stems.data;              // [1, 6, 2, SEG]
     for (let st = 0; st < 6; st++) for (let ch = 0; ch < 2; ch++) {
       const base = (st * 2 + ch) * SEG, o = out[st][ch];

@@ -36,7 +36,8 @@ try {
   page = await browser.newPage();
   page.on("workercreated", (w) => progress("worker started " + w.url().split("/").pop()));
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => console.log("  console:", m.text().slice(0, 300)));
+  page.on("console", (m) => console.log(`  console [${new Date().toISOString().slice(11, 19)}]:`, m.text().slice(0, 300)));
+  page.on("pageerror", (e) => console.log("  PAGE ERROR:", e.message));
   await page.goto("http://127.0.0.1:8800/docs/index.html?prefer=wasm", { waitUntil: "load" });
   await new Promise((r) => setTimeout(r, 2500));   // the cross-origin-isolation helper may reload the page once
   const iso = await page.evaluate(() => window.crossOriginIsolated);
@@ -45,6 +46,7 @@ try {
   check("lyrics service reachable from the page", typeof lrclib === "number" && lrclib > 0, `${lrclib} results`);
   const t0 = Date.now();
   progress("page ready, isolated=" + iso);
+  await page.evaluate(() => { let last = Date.now(); setInterval(() => { const now = Date.now(); if (now - last > 3000) console.log("main thread was blocked for " + ((now - last) / 1000).toFixed(1) + " s"); last = now; }, 1000); });
   await (await page.$("#file")).uploadFile("/tmp/Test Band - Test Song.wav");
   let last = "";
   for (;;) {
