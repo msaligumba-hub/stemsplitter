@@ -1,4 +1,4 @@
 {
-  "version": "1.6.1",
-  "notes": "- Fixes the version number (1.6 showed as 1.5 and kept offering the same update)"
+  "version": "1.7",
+  "notes": "- Lyrics: timed lyrics from the internet, or written by AI from the vocals, shown karaoke-style on the video\n- Tabs: bass lines and guitar solos turned into tab, synced to playback, with MIDI and text export\n- Smaller buttons in the mixer header"
 }

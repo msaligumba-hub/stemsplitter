@@ -54,7 +54,7 @@ def make_song():
 
 
 def imports():
-    import torch, separator, mixer, chords, online, roformer_engine, updater  # noqa
+    import torch, separator, mixer, chords, online, roformer_engine, updater, lyrics, tabs  # noqa
     sep = separator.Separator()
     state["sep"] = sep
     return f"torch {torch.__version__}, device: {sep.device_label}"
@@ -129,6 +129,47 @@ def version_step():
     return f"version.json says {v}"
 
 
+def tabs_step():
+    import tabs
+    stem = "bass" if "bass" in state["stems"] else state["stems"][0]
+    notes = tabs.detect_notes(state["folder"], stem, "bass")
+    line = tabs.lead_line(notes, "low")
+    fing = tabs.fingering(line, "bass", 2)
+    out = os.path.join(WORK, "bass.mid")
+    tabs.export_midi(line, out, "bass", 0, 90)
+    tabs.export_text_tab(fing, os.path.join(WORK, "bass.txt"), "bass", 90, "Smoke")
+    assert len(line) > 0, "no notes found"
+    return f"{len(notes)} notes -> {len(line)} in the bass line; MIDI + text tab exported"
+
+
+def lyrics_online_step():
+    import lyrics
+    data = lyrics._get_json(lyrics.LRCLIB + "/search?q=amazing+grace")
+    synced = [r for r in data if r.get("syncedLyrics")]
+    assert synced, "LRCLIB returned no timed lyrics"
+    r = synced[0]
+    found = lyrics.search_online(f"{r['artistName']} - {r['trackName']}", float(r["duration"]))
+    assert found and found["lines"], "duration matching failed"
+    return f"LRCLIB OK ({len(synced)} timed results; matched {len(found['lines'])} lines)"
+
+
+def lyrics_whisper_step():
+    speech = os.environ.get("SMOKE_SPEECH_WAV")
+    if not speech or not os.path.exists(speech):
+        return "skipped (no test speech file)"
+    import shutil
+    import soundfile as sf
+    import lyrics
+    folder = os.path.join(WORK, "speech_song")
+    os.makedirs(folder, exist_ok=True)
+    y, sr = sf.read(speech, dtype="float32", always_2d=True)
+    sf.write(os.path.join(folder, "vocals.wav"), y, sr)
+    data = lyrics.transcribe(folder, "cpu")
+    text = " ".join(t for _s, t in data["lines"]).lower()
+    assert "practice" in text or "morning" in text or "music" in text, text
+    return f"heard: {text[:80]!r}"
+
+
 def gui_step():
     import tkinter as tk
     import video  # noqa  (the floating video window)
@@ -153,6 +194,9 @@ step("chord detection", chords_step)
 step("speed and key change", speed_key)
 step("YouTube/Spotify support", online_step)
 step("video support", video_step)
+step("tabs from the bass stem", tabs_step)
+step("lyrics online (LRCLIB)", lyrics_online_step)
+step("lyrics from vocals (Whisper)", lyrics_whisper_step)
 step("version number", version_step)
 step("window toolkit", gui_step)
 

@@ -84,6 +84,7 @@ from separator import (AUDIO_TYPES, MODELS, QUALITY, STEM_LABELS, Cancelled,
                        list_library)
 import online
 import chords as chordlib
+import lyrics as lyricslib
 
 # ---------- look ----------
 BG = "#14161b"
@@ -330,6 +331,10 @@ class App:
         self.render_after = None
         self.chord_data = None
         self.chord_busy_for = None
+        self.lyrics_data = None
+        self.lyrics_busy = False
+        self.tab_windows = {}
+        self.tabs_busy = False
 
         self._style()
         self._build()
@@ -480,9 +485,15 @@ class App:
         self.export_btn.set_enabled(False)
         self.reset_btn = FlatButton(head, "Reset", self.reset_mix)
         self.reset_btn.pack(side="right", padx=8)
-        self.video_btn = FlatButton(head, "▣  Show video", self.show_video)
+        self.video_btn = FlatButton(head, "▣  Video", self.show_video)
         self.video_btn.pack(side="right")
         self.video_btn.set_enabled(False)
+        self.tabs_btn = FlatButton(head, "♫  Tabs", self.tabs_menu)
+        self.tabs_btn.pack(side="right", padx=(0, 8))
+        self.tabs_btn.set_enabled(False)
+        self.lyrics_btn = FlatButton(head, "♪  Lyrics", self.lyrics_menu)
+        self.lyrics_btn.pack(side="right", padx=(0, 8))
+        self.lyrics_btn.set_enabled(False)
 
         # transport
         tr = tk.Frame(mix, bg=PANEL)
@@ -532,6 +543,12 @@ class App:
 
         self.lane = ChordLane(mix)
         self.lane.pack(fill="x", padx=14, pady=(0, 6))
+        lyr = tk.Frame(mix, bg=PANEL)
+        lyr.pack(fill="x", padx=14)
+        self.lyric_cur = tk.Label(lyr, text="", bg=PANEL, fg=TEXT, font=(FONT, 13, "bold"), anchor="w")
+        self.lyric_cur.pack(fill="x")
+        self.lyric_next = tk.Label(lyr, text="", bg=PANEL, fg=MUTED, font=(FONT, 10), anchor="w")
+        self.lyric_next.pack(fill="x")
 
         tk.Frame(mix, bg=LINE, height=1).pack(fill="x", padx=14, pady=(4, 0))
         self.rows_frame = tk.Frame(mix, bg=PANEL)
@@ -625,6 +642,34 @@ class App:
             self.chord_busy_for = None
             if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
                 self.lane.set_chords([], "Couldn't detect chords for this song.")
+        elif kind == "lyrics_done":
+            self.lyrics_busy = False
+            self.lyrics_btn.set_enabled(bool(self.current))
+            self.job_bar["value"] = 0
+            if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
+                self.lyrics_data = ev[2]
+                self.lyric_next.config(text="")
+                if self.video_win is not None:
+                    self.video_win.set_lyrics_visible(True)
+            self.job_lbl.config(text="Lyrics ready (" + ev[2].get("source", "") + ").")
+        elif kind == "lyrics_error":
+            self.lyrics_busy = False
+            self.lyrics_btn.set_enabled(bool(self.current))
+            self.job_bar["value"] = 0
+            self.job_lbl.config(text="Ready.")
+            messagebox.showerror(APP_NAME, "Couldn't get lyrics:\n\n" + ev[1])
+        elif kind == "tabs_done":
+            self.tabs_busy = False
+            self.job_bar["value"] = 0
+            self.job_lbl.config(text="Ready.")
+            if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
+                self.tabs_btn.set_enabled(True)
+                self._show_tab(ev[2], ev[3], ev[4], ev[5])
+        elif kind == "tabs_error":
+            self.tabs_busy = False
+            self.tabs_btn.set_enabled(bool(self.current))
+            self.job_bar["value"] = 0
+            messagebox.showerror(APP_NAME, "Couldn't make the tab:\n\n" + ev[1])
         elif kind == "update_available":
             self.update_info = ev[1]
             self.update_btn.config(text=f"⬆  Update to {ev[1]['version']}")
@@ -946,6 +991,14 @@ class App:
         self.render_lbl.config(text="")
         self._update_practice_labels()
         self._load_chords(item)
+        for w in list(self.tab_windows.values()):
+            w.close()
+        self.tab_windows = {}
+        self.lyrics_data = lyricslib.load(item["folder"])
+        self.lyric_cur.config(text="")
+        self.lyric_next.config(text="" if self.lyrics_data else "No lyrics yet: click ♪ Lyrics to get them.")
+        self.lyrics_btn.set_enabled(not self.lyrics_busy)
+        self.tabs_btn.set_enabled(any(s in item["stems"] for s in ("bass", "guitar")) and not self.tabs_busy)
         self._build_rows()
         if self.mixer.error:
             messagebox.showwarning(APP_NAME, "No audio output device found, so playback won't work.\n"
@@ -1094,6 +1147,126 @@ class App:
             return ""
         return self.lane.current(self.mixer.position_seconds, self.mixer.semitones, self._flats())
 
+    # ---------- lyrics ----------
+    def _menu(self):
+        return tk.Menu(self.root, tearoff=0, bg=PANEL2, fg=TEXT, activebackground=ACCENT,
+                       activeforeground="#0d1020", font=(FONT, 10))
+
+    def lyrics_menu(self):
+        if not self.current or not self.lyrics_btn.enabled:
+            return
+        m = self._menu()
+        if self.lyrics_data:
+            src = self.lyrics_data.get("source", "")
+            if src:
+                m.add_command(label=f"From: {src[:60]}", state="disabled")
+                m.add_separator()
+            m.add_command(label="Show earlier (0.25 s)", command=lambda: self.nudge_lyrics(-0.25))
+            m.add_command(label="Show later (0.25 s)", command=lambda: self.nudge_lyrics(0.25))
+            m.add_separator()
+            m.add_command(label="Search online again", command=lambda: self.get_lyrics("online"))
+            m.add_command(label="Write from the vocals (AI)", command=lambda: self.get_lyrics("transcribe"))
+            m.add_command(label="Edit lyrics file...", command=self.edit_lyrics)
+            m.add_command(label="Reload after editing", command=self.reload_lyrics)
+        else:
+            m.add_command(label="Get lyrics (online, or from the vocals)", command=lambda: self.get_lyrics("auto"))
+            m.add_command(label="Write from the vocals (AI)", command=lambda: self.get_lyrics("transcribe"))
+        b = self.lyrics_btn
+        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def get_lyrics(self, mode):
+        if not self.current or self.lyrics_busy:
+            return
+        self.lyrics_busy = True
+        self.lyrics_btn.set_enabled(False)
+        item = dict(self.current)
+        duration = self.mixer.duration_seconds
+        device = self.separator.device if self.separator else "cpu"
+
+        def work():
+            try:
+                data = lyricslib.get_lyrics(item["folder"], item["title"], duration, device, mode,
+                                            status=lambda s: self.events.put(("status", s)),
+                                            progress=lambda p: self.events.put(("progress", p)))
+                self.events.put(("lyrics_done", item["folder"], data))
+            except Exception as e:
+                log_error(traceback.format_exc())
+                self.events.put(("lyrics_error", str(e)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def nudge_lyrics(self, delta):
+        if self.current and self.lyrics_data:
+            off = self.lyrics_data.get("offset", 0.0) + delta
+            self.lyrics_data = lyricslib.set_offset(self.current["folder"], off) or self.lyrics_data
+            self.job_lbl.config(text=f"Lyrics timing: {off:+.2f} s")
+
+    def edit_lyrics(self):
+        f = Path(self.current["folder"]) / lyricslib.LRC_NAME
+        if sys.platform == "win32":
+            os.startfile(str(f))
+        else:
+            import subprocess
+            subprocess.Popen(["open", "-t", str(f)] if sys.platform == "darwin" else ["xdg-open", str(f)])
+        self.job_lbl.config(text="Edit and save the lyrics file, then choose ♪ Lyrics > Reload after editing.")
+
+    def reload_lyrics(self):
+        if self.current:
+            self.lyrics_data = lyricslib.load(self.current["folder"])
+
+    def _current_lyrics(self):
+        if not self.lyrics_data:
+            return "", ""
+        return lyricslib.line_at(self.lyrics_data, self.mixer.position_seconds)
+
+    # ---------- tabs ----------
+    def tabs_menu(self):
+        if not self.current or not self.tabs_btn.enabled:
+            return
+        m = self._menu()
+        stems = self.current["stems"]
+        if "bass" in stems:
+            m.add_command(label="Bass tab", command=lambda: self.open_tab("bass", "bass", "lead"))
+        if "guitar" in stems:
+            m.add_command(label="Guitar tab: lead line / solos", command=lambda: self.open_tab("guitar", "guitar", "lead"))
+            m.add_command(label="Guitar tab: all notes (chords too)", command=lambda: self.open_tab("guitar", "guitar", "all"))
+        b = self.tabs_btn
+        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def open_tab(self, stem, instrument, mode):
+        key = (stem, mode)
+        if key in self.tab_windows and self.tab_windows[key].running:
+            self.tab_windows[key].lift()
+            return
+        import tabs as tablib
+        cached = tablib.load_notes(self.current["folder"], stem)
+        if cached:
+            self._show_tab(stem, instrument, mode, cached["notes"])
+            return
+        if self.tabs_busy:
+            return
+        self.tabs_busy = True
+        self.tabs_btn.set_enabled(False)
+        folder = self.current["folder"]
+        self.job_lbl.config(text=f"Finding the {stem} notes (about a minute the first time)...")
+
+        def work():
+            try:
+                notes = tablib.detect_notes(folder, stem, instrument,
+                                            progress=lambda p: self.events.put(("progress", p)))
+                self.events.put(("tabs_done", folder, stem, instrument, mode, notes))
+            except Exception as e:
+                log_error(traceback.format_exc())
+                self.events.put(("tabs_error", str(e)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_tab(self, stem, instrument, mode, notes):
+        from tabview import TabWindow
+        if not notes:
+            messagebox.showinfo(APP_NAME, f"No {stem} notes were found in this song.")
+            return
+        w = TabWindow(self.root, self, stem, instrument, mode, notes, self.current["title"], FONT)
+        self.tab_windows[(stem, mode)] = w
+
     # ---------- video ----------
     def _video_path(self):
         if self.current and self.current.get("video"):
@@ -1106,7 +1279,7 @@ class App:
         has = self._video_path() is not None
         can_get = bool(self.current and self.current.get("video_page"))
         if has:
-            self.video_btn.config(text="▣  Show video")
+            self.video_btn.config(text="▣  Video")
         elif can_get:
             self.video_btn.config(text="▣  Get video")
         else:
@@ -1128,7 +1301,9 @@ class App:
                         "<Right>": lambda: self.skip(5)}
                 self.video_win = VideoWindow(self.root, str(path), self.current["title"], self.mixer,
                                              keys=keys, on_close=self._video_closed,
-                                             chord_fn=self._current_chord_text)
+                                             chord_fn=self._current_chord_text,
+                                             lyrics_fn=self._current_lyrics,
+                                             lyrics_on=bool(self.lyrics_data))
             except Exception as e:
                 log_error(traceback.format_exc())
                 messagebox.showerror(APP_NAME, f"Couldn't open the video:\n\n{e}")
@@ -1223,6 +1398,12 @@ class App:
         self.time_lbl.config(text=f"{fmt_time(shown)} / {fmt_time(m.duration_seconds)}")
         self.play_btn.config(text="❚❚  Pause" if m.playing else "▶  Play")
         self.lane.draw(shown, m.semitones, self._flats())
+        if self.lyrics_data:
+            cur, nxt = lyricslib.line_at(self.lyrics_data, shown)
+            if self.lyric_cur.cget("text") != cur:
+                self.lyric_cur.config(text=cur)
+            if self.lyric_next.cget("text") != nxt:
+                self.lyric_next.config(text=nxt)
 
     def export_mix(self):
         if not self.current or not self.export_btn.enabled:
@@ -1265,6 +1446,8 @@ class App:
             return
         self.cancel_event.set()
         self.close_video()
+        for w in list(self.tab_windows.values()):
+            w.close()
         self.mixer.close()
         self.root.destroy()
 

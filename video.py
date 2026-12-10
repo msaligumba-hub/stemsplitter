@@ -15,7 +15,7 @@ import tkinter as tk
 
 class VideoWindow:
     def __init__(self, root: tk.Tk, path: str, title: str, mixer, keys: dict | None = None,
-                 on_close=None, chord_fn=None):
+                 on_close=None, chord_fn=None, lyrics_fn=None, lyrics_on=False):
         import cv2
 
         self.cv2 = cv2
@@ -54,6 +54,16 @@ class VideoWindow:
         self.chord_lbl = tk.Label(self.top, text="", bg="#000000", fg="#ffffff",
                                   font=("Segoe UI", 28, "bold"), padx=16, pady=4)
         self._chord_tick = 0
+        # Lyrics overlay (press L to show/hide): current line big, next line smaller
+        self.lyrics_fn = lyrics_fn
+        self.show_lyrics = False
+        self.lyr_box = tk.Frame(self.top, bg="#000000")
+        self.lyr_cur = tk.Label(self.lyr_box, text="", bg="#000000", fg="#ffffff",
+                                font=("Segoe UI", 26, "bold"), padx=18)
+        self.lyr_next = tk.Label(self.lyr_box, text="", bg="#000000", fg="#9aa0b0",
+                                 font=("Segoe UI", 16), padx=18)
+        self.lyr_cur.pack()
+        self.lyr_next.pack(pady=(0, 6))
 
         self.top.bind("<Configure>", self._on_resize)
         self.top.bind("<Double-Button-1>", lambda e: self.toggle_fullscreen())
@@ -61,9 +71,14 @@ class VideoWindow:
         self.top.bind("<Escape>", lambda e: self.set_fullscreen(False))
         for key, fn in (keys or {}).items():
             self.top.bind(key, lambda e, fn=fn: fn())
+        self.top.bind("<l>", lambda e: self.set_lyrics_visible(not self.show_lyrics))
+        self.top.bind("<L>", lambda e: self.set_lyrics_visible(not self.show_lyrics))
         self.top.bind("<c>", lambda e: self.toggle_chords())
         self.top.bind("<C>", lambda e: self.toggle_chords())
         self.top.protocol("WM_DELETE_WINDOW", self.close)
+
+        if lyrics_on:
+            self.set_lyrics_visible(True)
 
         self.thread = threading.Thread(target=self._decode_loop, daemon=True)
         self.thread.start()
@@ -91,9 +106,16 @@ class VideoWindow:
     def toggle_chords(self):
         self.show_chords = not self.show_chords and self.chord_fn is not None
         if self.show_chords:
-            self.chord_lbl.place(relx=0.03, rely=0.95, anchor="sw")
+            self.chord_lbl.place(relx=0.03, rely=0.04, anchor="nw")
         else:
             self.chord_lbl.place_forget()
+
+    def set_lyrics_visible(self, on: bool):
+        self.show_lyrics = bool(on) and self.lyrics_fn is not None
+        if self.show_lyrics:
+            self.lyr_box.place(relx=0.5, rely=0.96, anchor="s")
+        else:
+            self.lyr_box.place_forget()
 
     def lift(self):
         self.top.deiconify()
@@ -183,4 +205,18 @@ class VideoWindow:
                 txt = ""
             if txt != self.chord_lbl.cget("text"):
                 self.chord_lbl.config(text=txt)
+        if self.show_lyrics and self._chord_tick % 4 == 0:
+            try:
+                cur, nxt = self.lyrics_fn()
+            except Exception:
+                cur, nxt = "", ""
+            if cur != self.lyr_cur.cget("text"):
+                self.lyr_cur.config(text=cur)
+            if nxt != self.lyr_next.cget("text"):
+                self.lyr_next.config(text=nxt)
+            # scale text with the window so it fits a projector or a small window
+            size = max(14, min(48, self.size[1] // 18))
+            if self._chord_tick % 40 == 0:
+                self.lyr_cur.config(font=("Segoe UI", size, "bold"), wraplength=int(self.size[0] * 0.9))
+                self.lyr_next.config(font=("Segoe UI", int(size * 0.62)), wraplength=int(self.size[0] * 0.9))
         self.top.after(12, self._show)

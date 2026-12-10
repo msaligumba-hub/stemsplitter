@@ -19,7 +19,13 @@ jobs:
         run: |
           test -x "$HOME/Applications/Stem Splitter.app/Contents/MacOS/StemSplitter"
           test -f "$HOME/Applications/Stem Splitter.app/Contents/Resources/icon.icns"
+      - name: Make a spoken test line (for the lyrics AI)
+        run: |
+          say -o speech.aiff "Practice every morning and the music will grow stronger"
+          afconvert -f WAVE -d LEI16@44100 speech.aiff speech.wav
       - name: Smoke test
+        env:
+          SMOKE_SPEECH_WAV: ${{ github.workspace }}/speech.wav
         run: |
           APP="$HOME/Library/Application Support/StemSplitter/app"
           "$APP/.venv/bin/python" tests/smoke_test.py "$APP"
@@ -35,6 +41,16 @@ jobs:
       - name: Check the CPU engine was chosen
         shell: cmd
         run: .venv\Scripts\python.exe -c "import torch; print(torch.__version__); assert not torch.version.cuda"
+      - name: Make a spoken test line (for the lyrics AI)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.SetOutputToWaveFile("$env:GITHUB_WORKSPACE\speech.wav")
+          $s.Speak("Practice every morning and the music will grow stronger")
+          $s.Dispose()
       - name: Smoke test
         shell: cmd
+        env:
+          SMOKE_SPEECH_WAV: ${{ github.workspace }}\speech.wav
         run: .venv\Scripts\python.exe tests\smoke_test.py .

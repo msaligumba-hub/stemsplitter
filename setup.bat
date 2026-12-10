@@ -75,6 +75,8 @@ if "%TORCH_KIND%"=="CPU" echo        No NVIDIA graphics card found, so the small
 echo.
 echo  [3/3] Installing AI models code, YouTube support, video and audio libraries...
 "%VPY%" -m pip install -r requirements.txt -c constraints.txt || goto :fail
+rem Basic Pitch (notes for tabs) without TensorFlow: its ONNX model runs on onnxruntime
+"%VPY%" -m pip install --no-deps basic-pitch==0.4.0 || goto :fail
 
 echo.
 "%VPY%" -c "import torch; print('  GPU found: ' + torch.cuda.get_device_name(0) + '  (CUDA ' + str(torch.version.cuda) + ')' if torch.cuda.is_available() else '  [!] No NVIDIA GPU detected - it will still work, just slower. Updating your NVIDIA driver usually fixes this.')"

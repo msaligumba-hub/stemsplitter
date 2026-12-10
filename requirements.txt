@@ -11,3 +11,6 @@ deno
 opencv-python-headless
 pillow
 pedalboard
+mir_eval
+pretty_midi
+openai-whisper

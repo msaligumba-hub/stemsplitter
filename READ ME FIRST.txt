@@ -1,4 +1,4 @@
-STEM SPLITTER 1.6
+STEM SPLITTER 1.7
 =================
 Splits songs into separate instrument tracks (stems) and lets you
 practice with them: mute, solo, change volumes, loop a section, and
@@ -87,6 +87,37 @@ on the right. Detection is very good on clear songs but not perfect,
 so double-check tricky passages by ear.
 
 In the video window, press C to show the current chord over the video.
+
+
+LYRICS
+------
+Click "♪ Lyrics" in the mixer:
+- "Get lyrics" first looks the song up online (LRCLIB, a free lyrics
+  database with timing). It only uses lyrics whose song length matches,
+  so the timing fits your version.
+- If the song isn't there, the AI (Whisper) writes the lyrics from the
+  clean vocal stem. It understands many languages, but may make mistakes.
+- The lyrics show under the chord lane and over the video (press L in the
+  video window to show/hide them).
+- Timing a bit off? Use "Show earlier" / "Show later" in the ♪ Lyrics menu.
+- To fix words, choose "Edit lyrics file...", save, then "Reload after editing".
+The first AI lyrics download a speech model once (about 1.5 GB with an
+NVIDIA card, 460 MB otherwise).
+
+
+TABS (BASS LINES AND SOLOS)
+---------------------------
+Click "♫ Tabs" in the mixer and choose:
+  Bass tab                         the bass line
+  Guitar tab: lead line / solos    one note at a time, best for solos and riffs
+  Guitar tab: all notes            everything the guitar plays, chords too
+The AI finds the notes in that stem (about a minute the first time) and
+picks frets and strings that are comfortable to play. A tab window opens
+and scrolls with the song; drag it to another screen if you like. Click
+the tab to jump to that spot. It follows the Key setting.
+Export MIDI opens in Guitar Pro, MuseScore or Songsterr (as notation and
+tab); Export text tab saves a plain text tab. It's made by AI: great for
+learning a part quickly, but check tricky passages by ear.
 
 
 VIDEO WINDOW (YouTube and Spotify links)

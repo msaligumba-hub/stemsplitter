@@ -55,6 +55,7 @@ PY="$APP_HOME/.venv/bin/python"
 say "Installing the AI engine and libraries (about 1.5 GB, a few minutes)..."
 uv pip install --python "$PY" -r requirements-mac.txt
 uv pip install --python "$PY" --no-deps "audio-separator==0.49.1"
+uv pip install --python "$PY" --no-deps "basic-pitch==0.4.0"   # notes for tabs (ONNX model, no TensorFlow)
 
 "$PY" -c "import tkinter; tkinter.Tcl()" || fail "Python's window toolkit (Tk) is missing."
 "$PY" -c "import torch; print('    Apple GPU (Metal):', 'yes' if torch.backends.mps.is_available() else 'not available, the CPU will be used')"

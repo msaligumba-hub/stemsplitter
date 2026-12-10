@@ -10,6 +10,8 @@ A Windows app that splits songs into separate instrument tracks (vocals, drums, 
 - Practice mixer: mute, solo, volume per instrument, seek, A-B loop
 - Speed change without changing pitch, and key change (transpose)
 - Automatic chord, key and BPM detection with a scrolling chord lane
+- Lyrics: timed lyrics from LRCLIB, or written by AI (Whisper) from the vocal stem; shown karaoke-style on the video
+- Tabs: bass lines and guitar solos turned into tab (Basic Pitch), synced to playback; export MIDI or text tab
 - Floating video window that follows the stems, can go fullscreen on a second screen
 - Export your own practice mix (e.g. "no guitar") as MP3 or WAV
 - Updates itself automatically
