@@ -1,0 +1,21 @@
+name: Test the browser version
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "tests/web_test.mjs", ".github/workflows/web.yml"]
+  workflow_dispatch:
+
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install headless Chrome
+        run: npm install --no-save puppeteer@23
+      - name: Split a song with the real model in Chrome
+        run: node tests/web_test.mjs

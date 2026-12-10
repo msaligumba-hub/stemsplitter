@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#121419">
+<title>Stem Splitter (web)</title>
+<meta name="description" content="Split songs into vocals, drums, bass, guitar, keys and other, right in your browser. Practice with chords and lyrics.">
+<link rel="stylesheet" href="style.css">
+<script src="coi.js"></script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">Stem Splitter <span class="tag">web</span></div>
+    <div class="hdr-right">
+      <span id="device" class="muted"></span>
+      <a class="btn ghost" href="https://github.com/msaligumba-hub/stemsplitter/releases/latest" target="_blank" rel="noopener">Get the desktop app</a>
+    </div>
+  </header>
+
+  <!-- start screen -->
+  <section id="start" class="center">
+    <div class="drop" id="drop">
+      <div class="note">♫</div>
+      <h1>Split a song into stems</h1>
+      <p class="muted">Vocals, drums, bass, guitar, keys and other. It runs right here in your browser:<br>your song isn't uploaded anywhere.</p>
+      <label class="btn primary">Choose a song<input type="file" id="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg" hidden></label>
+      <p class="muted small">or drop an audio file here</p>
+    </div>
+    <p class="muted small fine">Works best in Chrome or Edge on a computer. The AI model downloads once (136 to 285 MB) and is kept by your browser.<br>
+      For YouTube and Spotify links, best-quality splitting, speed and key change, AI lyrics and tabs, use the free desktop app.</p>
+  </section>
+
+  <!-- working -->
+  <section id="work" class="center hidden">
+    <div class="card">
+      <h2 id="workTitle">Splitting...</h2>
+      <p id="workStatus" class="muted">Getting ready...</p>
+      <div class="bar"><div id="workBar"></div></div>
+      <p id="workDetail" class="muted small"></p>
+      <button class="btn" id="cancel">Cancel</button>
+    </div>
+  </section>
+
+  <!-- song -->
+  <section id="song" class="hidden">
+    <div class="songhead">
+      <div class="titles"><div id="title" class="title"></div><div id="details" class="muted"></div></div>
+      <div class="actions">
+        <label class="btn">New song<input type="file" id="file2" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg" hidden></label>
+        <div class="menu"><button class="btn" id="exportBtn">Export ▾</button>
+          <div class="menu-list hidden" id="exportMenu">
+            <button data-x="mix">Download the mix you hear (WAV)</button>
+            <button data-x="stems">Download all stems (ZIP)</button>
+          </div></div>
+      </div>
+    </div>
+    <div class="seg" id="views"><button data-v="mixer" class="on">Mixer</button><button data-v="lyrics">Lyrics</button></div>
+    <canvas id="lane" class="lane"></canvas>
+    <div class="view" id="v-mixer">
+      <div class="hint muted small">Drag a fader to change an instrument's volume. <button class="btn small" id="reset">Reset mix</button></div>
+      <div id="strips" class="strips"></div>
+      <canvas id="mixLyric" class="karaoke small"></canvas>
+    </div>
+    <div class="view hidden" id="v-lyrics">
+      <div class="lyrbar"><span id="lyrSource" class="muted small"></span><button class="btn small primary" id="getLyrics">Find lyrics</button></div>
+      <div class="lyrbody"><div id="lyrPrev" class="lyr dim"></div><canvas id="lyrCur" class="karaoke"></canvas><div id="lyrNext" class="lyr muted"></div><div id="lyrNext2" class="lyr dim"></div></div>
+    </div>
+  </section>
+
+  <footer id="transport" class="hidden">
+    <button class="btn primary play" id="play">▶</button>
+    <button class="btn ghost" id="stop">■</button>
+    <button class="btn ghost" id="back">«10</button>
+    <button class="btn ghost" id="fwd">10»</button>
+    <button class="btn toggle" id="loop">⟲ Loop</button>
+    <button class="btn ghost" id="setA">A</button><button class="btn ghost" id="setB">B</button>
+    <span id="time" class="time">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0">
+    <span id="total" class="time muted">0:00</span>
+    <span class="muted small">Vol</span><input type="range" id="vol" min="0" max="150" value="100" class="vol">
+  </footer>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

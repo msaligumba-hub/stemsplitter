@@ -2,7 +2,7 @@
 
 A Windows app that splits songs into separate instrument tracks (vocals, drums, bass, guitar, keys, other) and lets you practice with them.
 
-**[Download the latest Setup.exe](https://github.com/msaligumba-hub/stemsplitter/releases/latest)**
+**[Download the latest Setup.exe](https://github.com/msaligumba-hub/stemsplitter/releases/latest)**  ·  **[Try it in your browser](https://msaligumba-hub.github.io/stemsplitter/)**
 
 ## Features
 - AI stem separation on your NVIDIA GPU (BS-RoFormer and Demucs models)
@@ -35,6 +35,12 @@ curl -fsSL https://raw.githubusercontent.com/msaligumba-hub/stemsplitter/main/in
 It takes a few minutes, then opens the app. Afterwards, find **Stem Splitter** in the Applications folder
 inside your home folder (drag it to the Dock to keep it handy). Updates install from inside the app.
 Intel Macs aren't supported.
+
+## Browser version
+The `docs/` folder is a version that runs entirely in the browser (no install, nothing uploaded):
+splitting into 6 stems (Demucs, on the graphics card via WebGPU or on the processor), the mixer with
+meters, loop, chords and key, timed lyrics, and downloads of the mix or the stems. YouTube/Spotify
+links, the best-quality model, speed and key change, AI lyrics, tabs and Wi-Fi sharing are desktop-only.
 
 ## Notes
 - The RoFormer models are licensed for non-commercial use.
