@@ -21,7 +21,8 @@ function loadOrt() {
   if (ortLoaded) return;
   importScripts(ORT_BASE + "ort.webgpu.min.js");
   ort.env.wasm.wasmPaths = ORT_BASE;
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 4) : 1;
+  // leave one core free so the page (buttons, meters) stays responsive while the model runs
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)) : 1;
   ortLoaded = true;
 }
 

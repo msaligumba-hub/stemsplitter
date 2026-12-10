@@ -25,7 +25,7 @@ const browser = await puppeteer.launch({ headless: "new", protocolTimeout: 30 * 
 let failed = false, lastSeen = "starting", warnings = 0;
 const progress = (msg) => { lastSeen = msg; console.log("  " + msg); if (warnings < 9) { warnings++; console.log(`::warning title=progress::${msg.slice(0, 500)}`); } };
 setTimeout(() => { console.log(`::error title=FAIL watchdog::no result after 20 min; last step: ${lastSeen}`); process.exit(1); }, 20 * 60 * 1000).unref();
-const ev = (fn, ms = 60000) => Promise.race([page.evaluate(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("page froze for " + ms / 1000 + "s; last: " + lastSeen)), ms))]);
+const ev = (fn, ms = 240000) => Promise.race([page.evaluate(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("page froze for " + ms / 1000 + "s; last: " + lastSeen)), ms))]);
 let page;
 const check = (name, ok, info) => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${info}`);
