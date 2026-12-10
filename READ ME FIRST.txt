@@ -1,5 +1,5 @@
-STEM SPLITTER 1.7.1
-===================
+STEM SPLITTER 1.8
+=================
 Splits songs into separate instrument tracks (stems) and lets you
 practice with them: mute, solo, change volumes, loop a section, and
 export your own practice track (for example, the song without guitar).
@@ -103,6 +103,12 @@ Click "♪ Lyrics" in the mixer:
 - No video? Click "Lyrics window" (in the panel or the ♪ Lyrics menu) for
   big lyrics on a black screen. Drag it to the projector or TV and
   double-click it for fullscreen. Press C there to show chords too.
+- Videoke highlight: the words light up as they're sung, in the panel,
+  over the video and in the lyrics window. Lyrics written by the AI have
+  exact word timing. For lyrics found online the app first estimates it;
+  with an NVIDIA card it then matches every word to the singing by
+  itself. On other computers choose "Sync highlight to the singing (AI)"
+  in the ♪ Lyrics menu (takes a few minutes without a graphics card).
 - Timing a bit off? Use "Show earlier" / "Show later" in the ♪ Lyrics menu.
 - To fix words, choose "Edit lyrics file...", save, then "Reload after editing".
 The first AI lyrics download a speech model once (about 1.5 GB with an

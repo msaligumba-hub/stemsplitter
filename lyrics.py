@@ -34,9 +34,14 @@ HALLUCINATIONS = (
 
 
 # ---------------- LRC files ----------------
+WORD_TAG = re.compile(r"<(\d+):(\d+(?:\.\d+)?)>\s*([^<]*)")
+
+
 def parse_lrc(text: str) -> dict:
-    """Returns {"lines": [(seconds, text), ...], "offset": seconds, "source": str}."""
-    lines, offset, source = [], 0.0, ""
+    """Returns {"lines": [(seconds, text), ...], "words": {line index: [(word, seconds), ...]},
+    "offset": seconds, "source": str}. Word timings use the enhanced LRC
+    format: [00:12.50] <00:12.50>First <00:12.90>line"""
+    entries, offset, source = [], 0.0, ""
     for raw in text.splitlines():
         m = re.match(r"\[offset:\s*([+-]?\d+)\s*\]", raw.strip(), re.I)
         if m:
@@ -47,23 +52,35 @@ def parse_lrc(text: str) -> dict:
             source = m.group(1)
             continue
         stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", raw)
-        words = re.sub(r"\[[^\]]*\]", "", raw).strip()
+        body = re.sub(r"\[[^\]]*\]", "", raw).strip()
+        timed = [(w.strip(), int(mm) * 60 + float(ss)) for mm, ss, w in WORD_TAG.findall(body) if w.strip()]
+        words = " ".join(w for w, _t in timed) if timed else body
         for mm, ss in stamps:
-            lines.append((int(mm) * 60 + float(ss), words))
-    lines.sort(key=lambda x: x[0])
-    return {"lines": lines, "offset": offset, "source": source}
+            entries.append((int(mm) * 60 + float(ss), words, timed if len(stamps) == 1 else None))
+    entries.sort(key=lambda x: x[0])
+    lines = [(t, w) for t, w, _ in entries]
+    word_map = {i: tw for i, (_t, _w, tw) in enumerate(entries) if tw}
+    return {"lines": lines, "words": word_map, "offset": offset, "source": source}
 
 
-def format_lrc(lines: list[tuple[float, str]], source: str, offset: float = 0.0, title: str = "") -> str:
+def _stamp(t: float) -> str:
+    m, s = divmod(max(0.0, t), 60)
+    return f"{int(m):02d}:{s:05.2f}"
+
+
+def format_lrc(lines: list[tuple[float, str]], source: str, offset: float = 0.0, title: str = "",
+               words: dict | None = None) -> str:
     out = []
     if title:
         out.append(f"[ti:{title}]")
     out.append(f"[by:{source}]")
     if offset:
         out.append(f"[offset:{int(round(offset * 1000)):+d}]")
-    for t, words in lines:
-        m, s = divmod(max(0.0, t), 60)
-        out.append(f"[{int(m):02d}:{s:05.2f}] {words}".rstrip())
+    for i, (t, text) in enumerate(lines):
+        timed = (words or {}).get(i)
+        if timed:
+            text = " ".join(f"<{_stamp(wt)}>{w}" for w, wt in timed)
+        out.append(f"[{_stamp(t)}] {text}".rstrip())
     return "\n".join(out) + "\n"
 
 
@@ -80,7 +97,7 @@ def load(folder: str) -> dict | None:
 
 def save(folder: str, data: dict, title: str = ""):
     (Path(folder) / LRC_NAME).write_text(
-        format_lrc(data["lines"], data.get("source", ""), data.get("offset", 0.0), title),
+        format_lrc(data["lines"], data.get("source", ""), data.get("offset", 0.0), title, data.get("words")),
         encoding="utf-8")
 
 
@@ -114,6 +131,67 @@ def line_at(data: dict, t: float) -> tuple[str, str]:
     if idx >= 0 and idx + 1 < len(lines) and lines[idx + 1][0] - lines[idx][0] > 15 and t - lines[idx][0] > 8:
         cur = ""
     return cur, nxt
+
+
+def _current_index(data: dict, t: float) -> int:
+    """Index of the line being sung at lyric time t (offset already removed), or -1."""
+    lines = data["lines"]
+    idx = -1
+    for i, (start, _w) in enumerate(lines):
+        if start <= t:
+            idx = i
+        else:
+            break
+    if idx >= 0 and idx + 1 < len(lines) and lines[idx + 1][0] - lines[idx][0] > 15 and t - lines[idx][0] > 8:
+        return -1  # long instrumental gap
+    return idx
+
+
+def timed_words(data: dict, idx: int) -> list[tuple[str, float, float]]:
+    """[(word, start, end)] for a line. Uses real word timings when the lyrics
+    have them, otherwise spreads the words over the line by their length."""
+    lines = data["lines"]
+    start, text = lines[idx]
+    nxt = lines[idx + 1][0] if idx + 1 < len(lines) else start + 6.0
+    words = data.get("words", {}).get(idx)
+    if words:
+        out = []
+        for k, (w, wt) in enumerate(words):
+            end = words[k + 1][1] if k + 1 < len(words) else min(nxt, wt + 0.9)
+            out.append((w, wt, max(end, wt + 0.05)))
+        return out
+    toks = text.split()
+    if not toks:
+        return []
+    # roughly how long the line takes to sing (never past the next line)
+    end = min(nxt - 0.15, start + max(1.2, 0.30 * len(text) + 0.5))
+    end = max(end, start + 0.4)
+    weights = [len(w) + 1.5 for w in toks]
+    total = sum(weights)
+    out, t = [], start
+    for w, wgt in zip(toks, weights):
+        d = (end - start) * wgt / total
+        out.append((w, t, t + d))
+        t += d
+    return out
+
+
+def karaoke_at(data: dict, t: float):
+    """(timed words of the current line, lyric time, next line text) for the highlight,
+    or None when no line is being sung."""
+    if not data:
+        return None
+    lt = t - data.get("offset", 0.0)
+    idx = _current_index(data, lt)
+    lines = data["lines"]
+    nxt = ""
+    for j in range(idx + 1, len(lines)):
+        if lines[j][1]:
+            nxt = lines[j][1]
+            break
+    if idx < 0 or not lines[idx][1]:
+        return ([], lt, nxt)
+    return (timed_words(data, idx), lt, nxt)
 
 
 def lines_around(data: dict, t: float) -> tuple[str, str, str, str]:
@@ -204,7 +282,8 @@ def _whisper_settings(device: str) -> tuple[str, str]:
     return "small", "cpu"           # ~460 MB; Apple GPU isn't supported by Whisper yet
 
 
-def transcribe(folder: str, device: str, status=lambda s: None, progress=lambda p: None) -> dict:
+def _run_whisper(folder: str, device: str, status=lambda s: None, progress=lambda p: None):
+    """Transcribe the vocal stem with word timings. Returns (result, energy frames, loud level)."""
     import soundfile as sf
     import whisper
 
@@ -232,7 +311,7 @@ def transcribe(folder: str, device: str, status=lambda s: None, progress=lambda 
     result = model.transcribe(
         y, fp16=(dev == "cuda"), temperature=0.0, condition_on_previous_text=False,
         no_speech_threshold=0.6, logprob_threshold=-1.0, compression_ratio_threshold=2.2,
-        verbose=None,
+        verbose=None, word_timestamps=True,
     )
     del model
     try:
@@ -247,8 +326,13 @@ def transcribe(folder: str, device: str, status=lambda s: None, progress=lambda 
     hop = 1600  # 0.1 s
     frames = np.sqrt(np.mean(y[: len(y) // hop * hop].reshape(-1, hop) ** 2, axis=1))
     loud = np.percentile(frames, 90) + 1e-9
+    name, _dev = _whisper_settings(device)
+    return result, frames, loud, name
 
-    lines = []
+
+def transcribe(folder: str, device: str, status=lambda s: None, progress=lambda p: None) -> dict:
+    result, frames, loud, name = _run_whisper(folder, device, status, progress)
+    lines, words = [], {}
     for seg in result.get("segments", []):
         text = seg.get("text", "").strip()
         low = text.lower().strip(" .!?,")
@@ -261,13 +345,109 @@ def transcribe(folder: str, device: str, status=lambda s: None, progress=lambda 
             continue
         if lines and lines[-1][1] == text and seg["start"] - lines[-1][0] < 2:
             continue  # repeated line
+        timed = [(w["word"].strip(), float(w["start"])) for w in seg.get("words", []) if w.get("word", "").strip()]
+        if timed:
+            words[len(lines)] = timed
+            text = " ".join(w for w, _t in timed)
         lines.append((float(seg["start"]), text))
     progress(1.0)
     if not lines:
         raise RuntimeError("Whisper couldn't make out any lyrics in the vocals.")
     lang = result.get("language", "")
-    return {"lines": lines, "offset": 0.0,
+    return {"lines": lines, "words": words, "offset": 0.0,
             "source": f"Whisper ({name}{', ' + lang if lang else ''}) - may contain mistakes"}
+
+
+def _norm(w: str) -> str:
+    return re.sub(r"[^\w']+", "", w.lower())
+
+
+def align_words(data: dict, heard: list[tuple[str, float]]) -> dict:
+    """Give each word of the lyrics a time by matching it, letter by letter, to
+    the words Whisper heard in the vocals (within that line's time window).
+    Letter matching copes with split or merged words ("to night" / "tonight")
+    and near misses. Unmatched words are placed between their neighbours."""
+    import difflib
+
+    lines = data["lines"]
+    word_map = {}
+    for i, (start, text) in enumerate(lines):
+        toks = text.split()
+        if not toks:
+            continue
+        end = lines[i + 1][0] if i + 1 < len(lines) else start + 8.0
+        cand = [(w, t) for w, t in heard if start - 0.6 <= t < end + 0.3]
+        if not cand:
+            continue
+        # heard letters, each with a time spread across its word
+        h_chars, h_times = [], []
+        for k, (w, t) in enumerate(cand):
+            n = _norm(w)
+            t_end = cand[k + 1][1] if k + 1 < len(cand) else t + 0.4
+            dur = max(0.05, min(t_end - t, 1.5))
+            for j, ch in enumerate(n):
+                h_chars.append(ch)
+                h_times.append(t + dur * j / max(1, len(n)))
+        # lyric letters, remembering which word each belongs to
+        l_chars, l_word = [], []
+        for wi, w in enumerate(toks):
+            for ch in _norm(w):
+                l_chars.append(ch)
+                l_word.append(wi)
+        if not l_chars or not h_chars:
+            continue
+        sm = difflib.SequenceMatcher(None, l_chars, h_chars, autojunk=False)
+        first = {}      # word index -> (letter position in word, time)
+        word_start_pos = {}
+        for pos, wi in enumerate(l_word):
+            word_start_pos.setdefault(wi, pos)
+        for a, b, size in sm.get_matching_blocks():
+            for k in range(size):
+                wi = l_word[a + k]
+                if wi not in first:
+                    first[wi] = (a + k - word_start_pos[wi], h_times[b + k])
+        matched_letters = sum(size for _a, _b, size in sm.get_matching_blocks())
+        if matched_letters < 0.4 * len(l_chars):
+            continue  # not confident: keep the estimated timing for this line
+        times = [None] * len(toks)
+        for wi, (offset_in_word, t) in first.items():
+            times[wi] = t - 0.06 * offset_in_word   # matched mid-word: step back a little
+        # fill gaps: between known words interpolate; after the last known word, ~0.35 s per word
+        known = [k for k, t in enumerate(times) if t is not None]
+        for k in range(len(toks)):
+            if times[k] is not None:
+                continue
+            before = [j for j in known if j < k]
+            after = [j for j in known if j > k]
+            if before and after:
+                j0, j1 = before[-1], after[0]
+                times[k] = times[j0] + (times[j1] - times[j0]) * (k - j0) / (j1 - j0)
+            elif before:
+                times[k] = times[before[-1]] + 0.35 * (k - before[-1])
+            elif after:
+                times[k] = max(start, times[after[0]] - 0.35 * (after[0] - k))
+            else:
+                times[k] = start
+        last = start
+        for k in range(len(times)):
+            times[k] = min(max(times[k], last), end - 0.05)
+            last = times[k]
+        word_map[i] = list(zip(toks, times))
+    data["words"] = word_map
+    return data
+
+
+def sync_words(folder: str, data: dict, device: str, status=lambda s: None, progress=lambda p: None) -> dict:
+    """Match online lyrics' words to the singing, for an accurate highlight."""
+    result, _frames, _loud, _name = _run_whisper(folder, device, status, progress)
+    heard = [(w["word"].strip(), float(w["start"])) for seg in result.get("segments", [])
+             for w in seg.get("words", []) if w.get("word", "").strip()]
+    shifted = dict(data)
+    off = data.get("offset", 0.0)
+    # lyric times = song times - offset
+    align_words(shifted, [(w, t - off) for w, t in heard])
+    data["words"] = shifted["words"]
+    return data
 
 
 def get_lyrics(folder: str, title: str, duration: float, device: str, mode: str = "auto",
@@ -281,5 +461,12 @@ def get_lyrics(folder: str, title: str, duration: float, device: str, mode: str 
             raise RuntimeError("No timed lyrics with a matching song length were found online.")
     if not data:
         data = transcribe(folder, device, status, progress)
+    elif device == "cuda":
+        # On an NVIDIA card it's quick to match each word to the singing
+        try:
+            status("Matching the highlight to the singing...")
+            sync_words(folder, data, device, status, progress)
+        except Exception:
+            pass  # estimated word timing still works
     save(folder, data, title)
     return data

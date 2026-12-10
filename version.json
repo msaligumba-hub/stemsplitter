@@ -1,4 +1,4 @@
 {
-  "version": "1.7.1",
-  "notes": "- Lyrics panel fills the space under the instruments (previous, current and next lines)\n- Lyrics window: big lyrics on a black screen for the projector, for songs without a video"
+  "version": "1.8",
+  "notes": "- Videoke highlight: lyrics light up word by word as they're sung (panel, video and lyrics window)\n- AI matches online lyrics' words to the singing (automatic with an NVIDIA card, or from the Lyrics menu)"
 }

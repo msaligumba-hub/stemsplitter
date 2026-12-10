@@ -167,7 +167,15 @@ def lyrics_whisper_step():
     data = lyrics.transcribe(folder, "cpu")
     text = " ".join(t for _s, t in data["lines"]).lower()
     assert "practice" in text or "morning" in text or "music" in text, text
-    return f"heard: {text[:80]!r}"
+    n_words = sum(len(v) for v in data.get("words", {}).values())
+    assert n_words >= 3, "no word timings for the karaoke highlight"
+    # matching online-style lyrics to what was heard (karaoke highlight)
+    heard = [(w, t) for v in data["words"].values() for w, t in v]
+    test = {"lines": [(max(0.0, data["lines"][0][0] - 0.2), "Practice every morning and the music will grow stronger")],
+            "offset": 0.0}
+    lyrics.align_words(test, heard)
+    assert test["words"], "word alignment failed"
+    return f"heard: {text[:60]!r}; {n_words} timed words; alignment OK"
 
 
 def gui_step():

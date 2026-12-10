@@ -28,11 +28,12 @@ class LyricsWindow:
         self.top.geometry("960x540")
         self.top.minsize(320, 180)
         self.chord_lbl = tk.Label(self.top, text="", bg="black", fg="#ffffff", font=("Segoe UI", 28, "bold"))
+        from karaoke import KaraokeLine
         box = tk.Frame(self.top, bg="black")
-        box.place(relx=0.5, rely=0.5, anchor="center")
-        self.cur = tk.Label(box, text="", bg="black", fg="#ffffff", font=("Segoe UI", 40, "bold"))
+        box.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.98)
+        self.cur = KaraokeLine(box, bg="black", max_size=48)
         self.nxt = tk.Label(box, text="", bg="black", fg="#8a8f9c", font=("Segoe UI", 26))
-        self.cur.pack(pady=(0, 14))
+        self.cur.pack(fill="x", pady=(0, 14))
         self.nxt.pack()
         self.top.bind("<Configure>", self._resize)
         self.top.bind("<Double-Button-1>", lambda e: self.toggle_fullscreen())
@@ -48,7 +49,7 @@ class LyricsWindow:
     def _resize(self, e):
         if e.widget is self.top and e.height > 50:
             size = max(18, min(72, e.height // 10))
-            self.cur.config(font=("Segoe UI", size, "bold"), wraplength=int(e.width * 0.9))
+            self.cur.set_max_size(size)
             self.nxt.config(font=("Segoe UI", int(size * 0.62)), wraplength=int(e.width * 0.9))
             self.chord_lbl.config(font=("Segoe UI", max(16, int(size * 0.7)), "bold"))
 
@@ -74,16 +75,15 @@ class LyricsWindow:
         if not self.running:
             return
         try:
-            cur, nxt = self.lyrics_fn()
-            if cur != self.cur.cget("text"):
-                self.cur.config(text=cur)
+            words, t, nxt = self.lyrics_fn()
+            self.cur.show(words, t)
             if nxt != self.nxt.cget("text"):
                 self.nxt.config(text=nxt)
             if self.show_chords:
                 txt = self.chord_fn() or ""
                 if txt != self.chord_lbl.cget("text"):
                     self.chord_lbl.config(text=txt)
-            self.top.after(80, self._tick)
+            self.top.after(50, self._tick)
         except tk.TclError:
             pass
 
@@ -143,12 +143,12 @@ class VideoWindow:
         # Lyrics overlay (press L to show/hide): current line big, next line smaller
         self.lyrics_fn = lyrics_fn
         self.show_lyrics = False
+        from karaoke import KaraokeLine
         self.lyr_box = tk.Frame(self.top, bg="#000000")
-        self.lyr_cur = tk.Label(self.lyr_box, text="", bg="#000000", fg="#ffffff",
-                                font=("Segoe UI", 26, "bold"), padx=18)
+        self.lyr_cur = KaraokeLine(self.lyr_box, bg="#000000", max_size=28)
         self.lyr_next = tk.Label(self.lyr_box, text="", bg="#000000", fg="#9aa0b0",
                                  font=("Segoe UI", 16), padx=18)
-        self.lyr_cur.pack()
+        self.lyr_cur.pack(fill="x")
         self.lyr_next.pack(pady=(0, 6))
 
         self.top.bind("<Configure>", self._on_resize)
@@ -199,7 +199,7 @@ class VideoWindow:
     def set_lyrics_visible(self, on: bool):
         self.show_lyrics = bool(on) and self.lyrics_fn is not None
         if self.show_lyrics:
-            self.lyr_box.place(relx=0.5, rely=0.96, anchor="s")
+            self.lyr_box.place(relx=0.5, rely=0.97, anchor="s", relwidth=0.96)
         else:
             self.lyr_box.place_forget()
 
@@ -291,18 +291,17 @@ class VideoWindow:
                 txt = ""
             if txt != self.chord_lbl.cget("text"):
                 self.chord_lbl.config(text=txt)
-        if self.show_lyrics and self._chord_tick % 4 == 0:
+        if self.show_lyrics and self._chord_tick % 3 == 0:
             try:
-                cur, nxt = self.lyrics_fn()
+                words, t, nxt = self.lyrics_fn()
             except Exception:
-                cur, nxt = "", ""
-            if cur != self.lyr_cur.cget("text"):
-                self.lyr_cur.config(text=cur)
+                words, t, nxt = [], 0.0, ""
+            self.lyr_cur.show(words, t)
             if nxt != self.lyr_next.cget("text"):
                 self.lyr_next.config(text=nxt)
             # scale text with the window so it fits a projector or a small window
-            size = max(14, min(48, self.size[1] // 18))
             if self._chord_tick % 40 == 0:
-                self.lyr_cur.config(font=("Segoe UI", size, "bold"), wraplength=int(self.size[0] * 0.9))
+                size = max(14, min(48, self.size[1] // 18))
+                self.lyr_cur.set_max_size(size)
                 self.lyr_next.config(font=("Segoe UI", int(size * 0.62)), wraplength=int(self.size[0] * 0.9))
         self.top.after(12, self._show)

@@ -567,7 +567,9 @@ class App:
         inner = tk.Frame(body, bg=PANEL2)
         inner.place(relx=0.5, rely=0.5, anchor="center")
         self.lyr_prev = tk.Label(inner, text="", bg=PANEL2, fg="#5d6475", font=(FONT, 12))
-        self.lyr_cur_big = tk.Label(inner, text="", bg=PANEL2, fg=TEXT, font=(FONT, 20, "bold"))
+        from karaoke import KaraokeLine
+        self.lyr_cur_big = KaraokeLine(inner, bg=PANEL2, base=TEXT, lit="#4fc3ff", family=FONT,
+                                       max_size=22, shadow=False)
         self.lyr_n1 = tk.Label(inner, text="", bg=PANEL2, fg=MUTED, font=(FONT, 13))
         self.lyr_n2 = tk.Label(inner, text="", bg=PANEL2, fg="#5d6475", font=(FONT, 12))
         self._lyr_rows = None
@@ -577,10 +579,11 @@ class App:
 
     def _fit_lyrics_panel(self, e):
         """Show as many lyric lines as fit: current only, then + next, then all four."""
-        for w in (self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2):
+        for w in (self.lyr_prev, self.lyr_n1, self.lyr_n2):
             w.config(wraplength=max(200, e.width - 60))
         big = max(14, min(28, e.height // 6))
-        self.lyr_cur_big.config(font=(FONT, big, "bold"))
+        self.lyr_cur_big.set_max_size(big)
+        self.lyr_cur_big.config(width=max(200, e.width - 40))
         if e.height >= 150:
             rows = (self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2)
         elif e.height >= 80:
@@ -602,14 +605,13 @@ class App:
             self.lyr_n1.config(text="")
         else:
             self.lyr_window_btn.pack_forget()
-            for w in (self.lyr_prev, self.lyr_cur_big, self.lyr_n2):
+            for w in (self.lyr_prev, self.lyr_n2):
                 w.config(text="")
+            self.lyr_cur_big.show([], 0)
             if self.current:
                 self.lyr_get_btn.pack(side="right")
-                self.lyr_cur_big.config(text="")
-                self.lyr_n1.config(text="")
                 self.lyr_prev.config(text="")
-                self.lyr_cur_big.config(text="No lyrics for this song yet")
+                self.lyr_n1.config(text="No lyrics for this song yet")
             else:
                 self.lyr_get_btn.pack_forget()
                 self.lyr_n1.config(text="")
@@ -1233,6 +1235,10 @@ class App:
                 m.add_separator()
             m.add_command(label="Open lyrics window (for a projector or TV)", command=self.open_lyrics_window)
             m.add_separator()
+            synced = bool(self.lyrics_data.get("words"))
+            m.add_command(label=("Re-sync highlight to the singing (AI)" if synced
+                                 else "Sync highlight to the singing (AI)"), command=self.sync_highlight)
+            m.add_separator()
             m.add_command(label="Show earlier (0.25 s)", command=lambda: self.nudge_lyrics(-0.25))
             m.add_command(label="Show later (0.25 s)", command=lambda: self.nudge_lyrics(0.25))
             m.add_separator()
@@ -1287,9 +1293,31 @@ class App:
             self._set_lyrics_panel(self.lyrics_data)
 
     def _current_lyrics(self):
+        """(timed words of the current line, lyric time, next line) for the highlight."""
         if not self.lyrics_data:
-            return "", ""
-        return lyricslib.line_at(self.lyrics_data, self.mixer.position_seconds)
+            return ([], 0.0, "")
+        return lyricslib.karaoke_at(self.lyrics_data, self.mixer.position_seconds) or ([], 0.0, "")
+
+    def sync_highlight(self):
+        if not self.current or not self.lyrics_data or self.lyrics_busy:
+            return
+        self.lyrics_busy = True
+        self.lyrics_btn.set_enabled(False)
+        folder, title = self.current["folder"], self.current["title"]
+        data = dict(self.lyrics_data)
+        device = self.separator.device if self.separator else "cpu"
+
+        def work():
+            try:
+                lyricslib.sync_words(folder, data, device,
+                                     status=lambda s: self.events.put(("status", s)),
+                                     progress=lambda p: self.events.put(("progress", p)))
+                lyricslib.save(folder, data, title)
+                self.events.put(("lyrics_done", folder, data))
+            except Exception as e:
+                log_error(traceback.format_exc())
+                self.events.put(("lyrics_error", str(e)))
+        threading.Thread(target=work, daemon=True).start()
 
     # ---------- tabs ----------
     def tabs_menu(self):
@@ -1472,10 +1500,13 @@ class App:
         self.play_btn.config(text="❚❚  Pause" if m.playing else "▶  Play")
         self.lane.draw(shown, m.semitones, self._flats())
         if self.lyrics_data:
-            lines = lyricslib.lines_around(self.lyrics_data, shown)
-            for w, txt in zip((self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2), lines):
+            prev, _cur, n1, n2 = lyricslib.lines_around(self.lyrics_data, shown)
+            for w, txt in zip((self.lyr_prev, self.lyr_n1, self.lyr_n2), (prev, n1, n2)):
                 if w.cget("text") != txt:
                     w.config(text=txt)
+            k = lyricslib.karaoke_at(self.lyrics_data, shown)
+            if k is not None:
+                self.lyr_cur_big.show(k[0], k[1])
 
     def export_mix(self):
         if not self.current or not self.export_btn.enabled:
