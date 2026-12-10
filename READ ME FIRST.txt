@@ -1,4 +1,4 @@
-STEM SPLITTER 1.8
+STEM SPLITTER 1.9
 =================
 Splits songs into separate instrument tracks (stems) and lets you
 practice with them: mute, solo, change volumes, loop a section, and
@@ -11,7 +11,7 @@ Spotify links.
 UPDATES
 -------
 From version 1.4 the app updates itself: when a new version is out,
-an "Update to x.x" button appears at the top. Click it and the app
+an "Update to x.x" button appears at the top of the song list. Click it and the app
 downloads the new files and restarts. Your songs and settings are kept.
 
 The installer is always available at:
@@ -37,13 +37,29 @@ FIRST-TIME SETUP
    It puts a "Stem Splitter" shortcut on your desktop.
 
 
+THE WINDOW AT A GLANCE
+----------------------
+Left       Your songs. Click one to open it, right-click for Rename,
+           Delete, Show in folder. Type in "Search songs" to filter.
+           The gear (top) opens Settings.
+Top        The song's name, key, BPM and length, plus two menus:
+             Show on screen - video, lyrics or tab windows for a
+                              projector or TV
+             Export         - save the mix you hear, show stem files
+Middle     Mixer / Lyrics / Tabs views, with the chord lane above them.
+Bottom     Play controls: play/pause, stop, skip 10 s, loop (A and B
+           set the loop), the song position, Speed, Key and volume.
+
+Keyboard: Space = play/pause, Left/Right arrows = skip 5 seconds.
+
+
 ADDING SONGS
 ------------
-- Files: click "Add songs..." or drag MP3/WAV/FLAC/M4A files onto the window.
-- Links: paste into the Link box and press Enter (or click "Split link").
-    YouTube / YouTube Music   single songs or whole playlists
-    Spotify                   songs, albums or playlists
-  You can paste several links at once, separated by spaces.
+Click "+ Add song":
+- Drop audio files into the box, or click "Browse files..."
+- Or paste a YouTube or Spotify link (songs or playlists) and click
+  "Add link". "Also download the video" fetches the YouTube video too.
+You can also drop audio files anywhere on the main window.
 
 About Spotify links: Spotify's audio is encrypted and can't be downloaded,
 so the app reads the song name and artist from the link and downloads
@@ -52,11 +68,11 @@ it may pick a live or different version. If that happens, paste the
 YouTube link of the version you want instead.
 
 Up to 50 songs are taken from a playlist. Everything is split one
-song after another, and finished songs appear in the Song library.
+song after another; progress shows at the bottom of the song list.
 
 
-WHICH STEMS OPTION?
--------------------
+WHICH STEMS OPTION? (gear > Settings)
+-------------------------------------
 Best: 6 stems, RoFormer   (recommended)
     Vocals, drums, bass, guitar, keys, other. Uses the newest AI models
     and does two passes: first it pulls out the vocals cleanly, then it
@@ -91,7 +107,7 @@ In the video window, press C to show the current chord over the video.
 
 LYRICS
 ------
-Click "♪ Lyrics" in the mixer:
+Open the Lyrics view:
 - "Get lyrics" first looks the song up online (LRCLIB, a free lyrics
   database with timing). It only uses lyrics whose song length matches,
   so the timing fits your version.
@@ -100,7 +116,7 @@ Click "♪ Lyrics" in the mixer:
 - The lyrics show in the panel under the instruments (current line big,
   with the lines before and after) and over the video (press L in the
   video window to show/hide them).
-- No video? Click "Lyrics window" (in the panel or the ♪ Lyrics menu) for
+- No video? Click "Lyrics window" (or Show on screen > Lyrics window) for
   big lyrics on a black screen. Drag it to the projector or TV and
   double-click it for fullscreen. Press C there to show chords too.
 - Videoke highlight: the words light up as they're sung, in the panel,
@@ -108,23 +124,25 @@ Click "♪ Lyrics" in the mixer:
   exact word timing. For lyrics found online the app first estimates it;
   with an NVIDIA card it then matches every word to the singing by
   itself. On other computers choose "Sync highlight to the singing (AI)"
-  in the ♪ Lyrics menu (takes a few minutes without a graphics card).
-- Timing a bit off? Use "Show earlier" / "Show later" in the ♪ Lyrics menu.
-- To fix words, choose "Edit lyrics file...", save, then "Reload after editing".
+  in "Lyrics options" (takes a few minutes without a graphics card).
+- Timing a bit off? Use "Show earlier" / "Show later" in "Lyrics options".
+- To fix words, choose "Edit lyrics file..." in "Lyrics options", save,
+  then "Reload after editing".
 The first AI lyrics download a speech model once (about 1.5 GB with an
 NVIDIA card, 460 MB otherwise).
 
 
 TABS (BASS LINES AND SOLOS)
 ---------------------------
-Click "♫ Tabs" in the mixer and choose:
-  Bass tab                         the bass line
-  Guitar tab: lead line / solos    one note at a time, best for solos and riffs
-  Guitar tab: all notes            everything the guitar plays, chords too
-The AI finds the notes in that stem (about a minute the first time) and
-picks frets and strings that are comfortable to play. A tab window opens
-and scrolls with the song; drag it to another screen if you like. Click
-the tab to jump to that spot. It follows the Key setting.
+Open the Tabs view and choose:
+  Bass                 the bass line
+  Guitar: solos        one note at a time, best for solos and riffs
+  Guitar: all notes    everything the guitar plays, chords too
+Click "Find the ... notes": the AI finds the notes in that stem (about a
+minute the first time) and picks frets and strings that are comfortable
+to play. The tab scrolls with the song; click it to jump to that spot.
+It follows the Key setting. "Pop out" opens it in its own window for
+another screen.
 Export MIDI opens in Guitar Pro, MuseScore or Songsterr (as notation and
 tab); Export text tab saves a plain text tab. It's made by AI: great for
 learning a part quickly, but check tricky passages by ear.
@@ -132,8 +150,8 @@ learning a part quickly, but check tricky passages by ear.
 
 VIDEO WINDOW (YouTube and Spotify links)
 ----------------------------------------
-With "+ Video" turned on (next to the Link box), the YouTube video is
-downloaded too. Click "Show video" in the mixer to open it.
+With "Also download the video" turned on (in Add song), the YouTube
+video is downloaded too. Open it with Show on screen > Video window.
 
 - Drag the video window to any screen (e.g. the projector or a TV).
 - Double-click it (or press F11) for fullscreen on that screen.
@@ -142,24 +160,20 @@ downloaded too. Click "Show video" in the mixer to open it.
   picture follows the mixer (play, pause, seek, skip, A-B loop).
   So you keep full control of the stems from the main window.
 - Space bar and the arrow keys also work while the video is selected.
-- Songs split from links before version 1.3 show "Get video":
-  click it to download the video for that song.
+- Songs split from links before version 1.3 can still get their video:
+  Show on screen > Video window downloads it.
 
 
-MIXER
------
-  Mute / Solo     turn instruments off, or hear only one
-  Sliders         volume per instrument (up to 150%)
-  Set A / Set B   mark a section while playing, then turn on Loop A-B
-  Click the bar   jump to any point (or drag it)
-  << 10s  10s >>  skip back / forward (arrow keys skip 5 seconds)
-  Space bar       play / pause
-  Export mix...   saves exactly what you hear as MP3 or WAV,
-                  e.g. "Way Maker - no guitar.mp3"
+MIXER VIEW
+----------
+Each instrument has a fader (drag it, double-click to reset to 100%),
+a level meter, M (mute) and S (solo). "Reset mix" puts everything back.
+Export > "Export mix" saves exactly what you hear as MP3 or WAV,
+e.g. "Way Maker - no guitar.mp3".
 
 Stems are saved as WAV files in  Music\Stem Splitter\<song name>\
-For songs from links, the downloaded audio is kept there too
-(original.m4a or similar).
+(change the folder in Settings). For songs from links, the downloaded
+audio is kept there too (original.m4a or similar).
 
 
 IF SOMETHING GOES WRONG

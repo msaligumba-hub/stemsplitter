@@ -17,11 +17,13 @@ MUTED = "#8b91a3"
 ACCENT = "#6d8dff"
 
 
-class TabWindow:
+class TabPanel(tk.Frame):
+    """The scrolling tab itself, used inside the main window and in the pop-out window."""
     PX_PER_SEC = 120
 
-    def __init__(self, root, app, stem: str, instrument: str, mode: str, notes: list, title: str,
-                 font: str = "Segoe UI"):
+    def __init__(self, master, app, stem: str, instrument: str, mode: str, notes: list, title: str,
+                 font: str = "Segoe UI", bg: str = BG, toolbar: bool = True):
+        super().__init__(master, bg=bg)
         self.app = app
         self.mixer = app.mixer
         self.stem, self.instrument, self.mode = stem, instrument, mode
@@ -34,33 +36,22 @@ class TabWindow:
         self.names = tabs.INSTRUMENTS[instrument][0]
         self.running = True
 
-        self.top = tk.Toplevel(root)
-        label = "Bass tab" if instrument == "bass" else ("Guitar tab (lead line)" if mode == "lead" else "Guitar tab (all notes)")
-        self.top.title(f"{label} - {title}")
-        self.top.configure(bg=BG)
-        h = 120 + 34 * len(self.names)
-        self.top.geometry(f"1000x{h}")
-        self.top.minsize(500, h)
-
-        bar = tk.Frame(self.top, bg=BG)
-        bar.pack(fill="x", padx=12, pady=(10, 4))
-        tk.Label(bar, text=label, bg=BG, fg=TEXT, font=(font, 12, "bold")).pack(side="left")
-        self.info = tk.Label(bar, text="", bg=BG, fg=MUTED, font=(font, 9))
-        self.info.pack(side="left", padx=10)
-        for text, cmd in (("Export text tab...", self.export_text), ("Export MIDI...", self.export_midi)):
-            b = tk.Label(bar, text=text, bg="#252935", fg=TEXT, font=(font, 10), padx=12, pady=5, cursor="hand2")
-            b.pack(side="right", padx=4)
-            b.bind("<Button-1>", lambda e, c=cmd: c())
-        tk.Label(self.top, text="Made by AI from the stem: great for learning, but check tricky parts by ear. "
-                                "Click the tab to jump there.",
-                 bg=BG, fg=MUTED, font=(font, 9)).pack(anchor="w", padx=12)
-
-        self.canvas = tk.Canvas(self.top, bg=LANE, highlightthickness=0, height=40 + 34 * len(self.names))
-        self.canvas.pack(fill="both", expand=True, padx=12, pady=(6, 12))
+        self.label = "Bass tab" if instrument == "bass" else ("Guitar tab (lead line)" if mode == "lead" else "Guitar tab (all notes)")
+        self.info = tk.Label(self, text="", bg=bg, fg=MUTED, font=(font, 9))
+        if toolbar:
+            bar = tk.Frame(self, bg=bg)
+            bar.pack(fill="x", padx=12, pady=(10, 4))
+            tk.Label(bar, text=self.label, bg=bg, fg=TEXT, font=(font, 12, "bold")).pack(side="left")
+            self.info.pack(in_=bar, side="left", padx=10)
+            for text, cmd in (("Export text tab...", self.export_text), ("Export MIDI...", self.export_midi)):
+                b = tk.Label(bar, text=text, bg="#252935", fg=TEXT, font=(font, 10), padx=12, pady=5, cursor="hand2")
+                b.pack(side="right", padx=4)
+                b.bind("<Button-1>", lambda e, c=cmd: c())
+        self.canvas = tk.Canvas(self, bg=LANE, highlightthickness=0, height=40 + 34 * len(self.names))
+        self.canvas.pack(fill="both", expand=True, padx=12 if toolbar else 0, pady=(6, 12) if toolbar else 0)
         self.canvas.bind("<Button-1>", self._click)
-        for key, fn in (("<space>", app.toggle_play), ("<Left>", lambda: app.skip(-5)), ("<Right>", lambda: app.skip(5))):
-            self.top.bind(key, lambda e, fn=fn: fn())
-        self.top.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Destroy>", lambda e: setattr(self, "running", False) if e.widget is self else None)
+        self.top = self.winfo_toplevel()
         self._tick()
 
     # ---------- data ----------
@@ -79,10 +70,11 @@ class TabWindow:
         if not self.running:
             return
         try:
-            self.draw(self.mixer.position_seconds)
+            if self.winfo_ismapped():
+                self.draw(self.mixer.position_seconds)
         except tk.TclError:
             return
-        self.top.after(40, self._tick)
+        self.after(40, self._tick)
 
     def _head(self):
         return int(self.canvas.winfo_width() * 0.25)
@@ -161,12 +153,43 @@ class TabWindow:
             except Exception as ex:
                 messagebox.showerror("Stem Splitter", f"Couldn't save the tab:\n\n{ex}", parent=self.top)
 
+    def close(self):
+        self.running = False
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+
+class TabWindow:
+    """Pop-out window with the tab, for a second screen."""
+
+    def __init__(self, root, app, stem, instrument, mode, notes, title, font="Segoe UI"):
+        self.top = tk.Toplevel(root)
+        self.top.configure(bg=BG)
+        n = len(tabs.INSTRUMENTS[instrument][0])
+        h = 130 + 34 * n
+        self.top.geometry(f"1000x{h}")
+        self.top.minsize(500, h)
+        self.panel = TabPanel(self.top, app, stem, instrument, mode, notes, title, font)
+        self.panel.pack(fill="both", expand=True)
+        self.top.title(f"{self.panel.label} - {title}")
+        tk.Label(self.top, text="Made by AI from the stem: check tricky parts by ear. Click the tab to jump there.",
+                 bg=BG, fg=MUTED, font=(font, 9)).pack(anchor="w", padx=12, pady=(0, 8))
+        for key, fn in (("<space>", app.toggle_play), ("<Left>", lambda: app.skip(-5)), ("<Right>", lambda: app.skip(5))):
+            self.top.bind(key, lambda e, fn=fn: fn())
+        self.top.protocol("WM_DELETE_WINDOW", self.close)
+
+    @property
+    def running(self):
+        return self.panel.running
+
     def lift(self):
         self.top.deiconify()
         self.top.lift()
 
     def close(self):
-        self.running = False
+        self.panel.running = False
         try:
             self.top.destroy()
         except Exception:

@@ -178,6 +178,20 @@ def lyrics_whisper_step():
     return f"heard: {text[:60]!r}; {n_words} timed words; alignment OK"
 
 
+def app_window_step():
+    import app
+    a = app.App()
+    a.root.update()
+    from dialogs import AddSongDialog, SettingsDialog
+    d1 = AddSongDialog(a); a.root.update(); d1.top.destroy()
+    d2 = SettingsDialog(a); a.root.update(); d2.top.destroy()
+    for v in ("lyrics", "tabs", "mixer"):
+        a.show_view(v); a.root.update()
+    n = len(a.library)
+    a.root.destroy()
+    return f"main window, Add song and Settings open fine ({n} songs in the library)"
+
+
 def gui_step():
     import tkinter as tk
     import video  # noqa  (the floating video window)
@@ -207,6 +221,7 @@ step("lyrics online (LRCLIB)", lyrics_online_step)
 step("lyrics from vocals (Whisper)", lyrics_whisper_step)
 step("version number", version_step)
 step("window toolkit", gui_step)
+step("app window", app_window_step)
 
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:

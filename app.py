@@ -86,20 +86,10 @@ import online
 import chords as chordlib
 import lyrics as lyricslib
 
-# ---------- look ----------
-BG = "#14161b"
-PANEL = "#1d2028"
-PANEL2 = "#252935"
-LINE = "#2e3342"
-TEXT = "#e8eaf0"
-MUTED = "#8b91a3"
-ACCENT = "#6d8dff"
-DANGER = "#ff5d5d"
-STEM_COLORS = {
-    "vocals": "#ff7aa8", "drums": "#ffb347", "bass": "#7bd88f",
-    "guitar": "#ff6b5b", "piano": "#6cb8ff", "other": "#b392f0",
-}
-FONT = "Segoe UI" if sys.platform == "win32" else ("Helvetica Neue" if sys.platform == "darwin" else "DejaVu Sans")
+from theme import (ACCENT, BG, DANGER, DIM, FONT, LINE, LIT, MUTED, PANEL, PANEL2, SIDEBAR,
+                   STEM_COLORS, TEXT, WARNING)
+from ui import (ChannelStrip, ChordLane, FlatButton, LibraryList, MenuButton, Segmented, Slider,
+                ToggleButton)
 
 
 def fmt_time(sec: float) -> str:
@@ -143,167 +133,17 @@ def save_settings(s: dict):
         pass
 
 
-class ToggleButton(tk.Label):
-    """Small flat toggle (used for Mute / Solo / Loop)."""
-
-    def __init__(self, master, text, on_color, command=None, width=6):
-        super().__init__(master, text=text, width=width, bg=PANEL2, fg=MUTED,
-                         font=(FONT, 9, "bold"), cursor="hand2", padx=4, pady=3)
-        self.on_color = on_color
-        self.command = command
-        self.value = False
-        self.bind("<Button-1>", self._click)
-
-    def _click(self, _e=None):
-        self.set(not self.value)
-        if self.command:
-            self.command(self.value)
-
-    def set(self, value: bool):
-        self.value = value
-        if value:
-            self.config(bg=self.on_color, fg="#111111")
-        else:
-            self.config(bg=PANEL2, fg=MUTED)
-
-
-class Slider(tk.Canvas):
-    """Flat, colored slider that looks the same on every Windows theme."""
-
-    def __init__(self, master, from_=0.0, to=1.0, value=0.0, color=ACCENT, command=None,
-                 on_press=None, on_release=None, length=200, bg=PANEL):
-        super().__init__(master, height=22, width=length, bg=bg, highlightthickness=0, cursor="hand2")
-        self.from_, self.to, self.value = from_, to, value
-        self.color, self.command = color, command
-        self.on_press, self.on_release = on_press, on_release
-        self.region = None  # (start, end) shaded area, used for the A-B loop
-        self.bind("<Configure>", lambda e: self.redraw())
-        self.bind("<Button-1>", self._press)
-        self.bind("<B1-Motion>", self._drag)
-        self.bind("<ButtonRelease-1>", self._release)
-
-    def _x(self, v):
-        w = max(1, self.winfo_width() - 16)
-        span = (self.to - self.from_) or 1
-        return 8 + (v - self.from_) / span * w
-
-    def _v(self, x):
-        w = max(1, self.winfo_width() - 16)
-        f = min(1.0, max(0.0, (x - 8) / w))
-        return self.from_ + f * (self.to - self.from_)
-
-    def redraw(self):
-        self.delete("all")
-        w, cy = self.winfo_width(), 11
-        self.create_line(8, cy, w - 8, cy, fill=PANEL2, width=6, capstyle="round")
-        if self.region:
-            self.create_line(self._x(self.region[0]), cy, self._x(self.region[1]), cy,
-                             fill="#3b4566", width=10)
-        x = self._x(self.value)
-        self.create_line(8, cy, x, cy, fill=self.color, width=6, capstyle="round")
-        self.create_oval(x - 7, cy - 7, x + 7, cy + 7, fill=TEXT, outline=self.color, width=2)
-
-    def get(self):
-        return self.value
-
-    def set(self, v, call=False):
-        self.value = min(self.to, max(self.from_, v))
-        self.redraw()
-        if call and self.command:
-            self.command(self.value)
-
-    def set_range(self, to):
-        self.to = to
-        self.redraw()
-
-    def _press(self, e):
-        if self.on_press:
-            self.on_press()
-        self.set(self._v(e.x), call=True)
-
-    def _drag(self, e):
-        self.set(self._v(e.x), call=True)
-
-    def _release(self, e):
-        if self.on_release:
-            self.on_release()
-
-
-class ChordLane(tk.Canvas):
-    """Scrolling chord display: the current chord is highlighted under the playhead."""
-    PX_PER_SEC = 70
-
-    def __init__(self, master):
-        super().__init__(master, height=46, bg=PANEL2, highlightthickness=0)
-        self.chords = []
-        self.message = "Chords appear here after a song is loaded."
-        self.bind("<Configure>", lambda e: self.draw(0.0, 0, False))
-
-    def set_chords(self, chords, message=""):
-        self.chords = chords or []
-        self.message = message
-
-    def current(self, t, transpose=0, flats=False):
-        for a, b, root, q in self.chords:
-            if a <= t < b:
-                return chordlib.chord_label(root, q, transpose, flats)
-        return ""
-
-    def draw(self, now, transpose=0, flats=False):
-        self.delete("all")
-        w, h = self.winfo_width(), self.winfo_height()
-        if not self.chords:
-            self.create_text(12, h // 2, text=self.message, fill=MUTED, anchor="w", font=(FONT, 10))
-            return
-        px = self.PX_PER_SEC
-        head = int(w * 0.22)
-        t_lo, t_hi = now - head / px, now + (w - head) / px
-        for a, b, root, q in self.chords:
-            if b < t_lo or a > t_hi:
-                continue
-            x0, x1 = head + (a - now) * px, head + (b - now) * px - 3
-            active = a <= now < b
-            fill = ACCENT if active else LINE
-            self.create_rectangle(x0, 6, x1, h - 6, fill=fill, outline="")
-            label = chordlib.chord_label(root, q, transpose, flats)
-            if q == "N" and not active:
-                continue
-            if active or x1 - x0 > 30:
-                self.create_text(max(x0, 0) + 8, h // 2, text=label, anchor="w",
-                                 fill="#0d1020" if active else TEXT,
-                                 font=(FONT, 15 if active else 11, "bold"))
-        self.create_line(head, 0, head, h, fill=TEXT, width=2)
-
-
-class FlatButton(tk.Label):
-    def __init__(self, master, text, command, primary=False, **kw):
-        self.normal_bg = ACCENT if primary else PANEL2
-        self.hover_bg = "#86a0ff" if primary else LINE
-        fg = "#0d1020" if primary else TEXT
-        super().__init__(master, text=text, bg=self.normal_bg, fg=fg,
-                         font=(FONT, 10, "bold" if primary else "normal"),
-                         cursor="hand2", padx=14, pady=6, **kw)
-        self.command = command
-        self.enabled = True
-        self.bind("<Button-1>", lambda e: self.enabled and self.command())
-        self.bind("<Enter>", lambda e: self.enabled and self.config(bg=self.hover_bg))
-        self.bind("<Leave>", lambda e: self.config(bg=self.normal_bg))
-
-    def set_enabled(self, on: bool):
-        self.enabled = on
-        self.config(fg=(("#0d1020" if self.normal_bg == ACCENT else TEXT) if on else MUTED))
-
-
 class App:
     def __init__(self):
         self.root = TkinterDnD.Tk() if HAS_DND else tk.Tk()
         self.root.title(f"{APP_NAME} {APP_VERSION}")
         self.root.configure(bg=BG)
         f = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
+        self.scale = f
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        w, h = min(int(1180 * f), int(sw * 0.95)), min(int(780 * f), int(sh * 0.9))
+        w, h = min(int(1240 * f), int(sw * 0.95)), min(int(800 * f), int(sh * 0.9))
         self.root.geometry(f"{w}x{h}")
-        self.root.minsize(min(int(980 * f), w), min(int(600 * f), h))
+        self.root.minsize(min(int(1000 * f), w), min(int(620 * f), h))
         icon = HERE / "icon.ico"
         if icon.exists() and sys.platform == "win32":
             try:
@@ -335,6 +175,7 @@ class App:
         self.lyrics_busy = False
         self.tab_windows = {}
         self.tabs_busy = False
+        self.levels = []
 
         self._style()
         self._build()
@@ -371,211 +212,286 @@ class App:
     # ---------- layout ----------
     def _build(self):
         r = self.root
-        # Top bar
-        top = tk.Frame(r, bg=BG)
-        top.pack(fill="x", padx=18, pady=(14, 8))
-        tk.Label(top, text=f"{APP_NAME} {APP_VERSION}", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(side="left")
-        self.device_lbl = tk.Label(top, text="Starting AI engine...", bg=BG, fg=MUTED, font=(FONT, 10))
-        self.device_lbl.pack(side="left", padx=14, pady=(6, 0))
-        FlatButton(top, "Output folder...", self.choose_output).pack(side="right")
-        self.update_btn = FlatButton(top, "", self.do_update, primary=True)
-        self.update_info = None
-        self.out_lbl = tk.Label(top, text="", bg=BG, fg=MUTED, font=(FONT, 9))
-        self.out_lbl.pack(side="right", padx=10)
-        self._update_out_label()
-
-        body = tk.Frame(r, bg=BG)
-        body.pack(fill="both", expand=True, padx=18, pady=(0, 14))
-
-        # ----- left: library -----
-        left = tk.Frame(body, bg=PANEL, width=300)
-        left.pack(side="left", fill="y")
-        left.pack_propagate(False)
-        tk.Label(left, text="Song library", bg=PANEL, fg=TEXT, font=(FONT, 12, "bold")).pack(anchor="w", padx=14, pady=(12, 2))
-        tk.Label(left, text="Songs you've already split", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(anchor="w", padx=14)
-        lb_frame = tk.Frame(left, bg=PANEL)
-        lb_frame.pack(fill="both", expand=True, padx=10, pady=8)
-        self.lib_list = tk.Listbox(lb_frame, bg=PANEL2, fg=TEXT, selectbackground=ACCENT,
-                                   selectforeground="#0d1020", relief="flat", highlightthickness=0,
-                                   font=(FONT, 10), activestyle="none", borderwidth=0)
-        sb = ttk.Scrollbar(lb_frame, command=self.lib_list.yview, style="Dark.Vertical.TScrollbar")
-        self.lib_list.config(yscrollcommand=sb.set)
-        self.lib_list.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        self.lib_list.bind("<<ListboxSelect>>", self.on_library_select)
-        btns = tk.Frame(left, bg=PANEL)
-        btns.pack(fill="x", padx=10, pady=(0, 12))
-        FlatButton(btns, "Show in Explorer", self.open_song_folder).pack(side="left")
-        FlatButton(btns, "Refresh", self.refresh_library).pack(side="right")
-
-        right = tk.Frame(body, bg=BG)
-        right.pack(side="left", fill="both", expand=True, padx=(14, 0))
-
-        # ----- right top: splitter -----
-        split = tk.Frame(right, bg=PANEL)
-        split.pack(fill="x")
-        row = tk.Frame(split, bg=PANEL)
-        row.pack(fill="x", padx=14, pady=(12, 6))
-        tk.Label(row, text="Split new songs", bg=PANEL, fg=TEXT, font=(FONT, 12, "bold")).pack(side="left")
-        hint = "or drag files here" if HAS_DND else "MP3, WAV, FLAC..."
-        tk.Label(row, text=hint, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left", padx=12)
-
-        row2 = tk.Frame(split, bg=PANEL)
-        row2.pack(fill="x", padx=14, pady=4)
-        tk.Label(row2, text="Stems", bg=PANEL, fg=MUTED).pack(side="left")
         self.model_var = tk.StringVar(value=self.settings["model"])
-        cb = ttk.Combobox(row2, textvariable=self.model_var, values=list(MODELS), state="readonly", width=46)
-        cb.pack(side="left", padx=(6, 12))
-        cb.bind("<<ComboboxSelected>>", lambda e: self._save_choice())
-        tk.Label(row2, text="Quality", bg=PANEL, fg=MUTED).pack(side="left")
         self.quality_var = tk.StringVar(value=self.settings["quality"])
-        cb2 = ttk.Combobox(row2, textvariable=self.quality_var, values=list(QUALITY), state="readonly", width=22)
-        cb2.pack(side="left", padx=6)
-        cb2.bind("<<ComboboxSelected>>", lambda e: self._save_choice())
-        self.cancel_btn = FlatButton(row, "Cancel", self.cancel_jobs)
-        self.cancel_btn.pack(side="right")
-        self.cancel_btn.set_enabled(False)
-        self.add_btn = FlatButton(row, "Add songs...", self.add_songs, primary=True)
-        self.add_btn.pack(side="right", padx=8)
-
-        rowl = tk.Frame(split, bg=PANEL)
-        rowl.pack(fill="x", padx=14, pady=(8, 2))
-        tk.Label(rowl, text="Link", bg=PANEL, fg=MUTED).pack(side="left")
-        self.link_var = tk.StringVar()
-        self.link_entry = tk.Entry(rowl, textvariable=self.link_var, bg=PANEL2, fg=TEXT,
-                                   insertbackground=TEXT, relief="flat", font=(FONT, 10),
-                                   highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
-        self.link_entry.pack(side="left", fill="x", expand=True, padx=(18, 8), ipady=5)
-        self.link_entry.bind("<Return>", lambda e: self.add_link())
-        self._set_link_hint()
-        self.link_entry.bind("<FocusIn>", self._link_focus_in)
-        self.link_entry.bind("<FocusOut>", lambda e: self._set_link_hint())
-        FlatButton(rowl, "Split link", self.add_link).pack(side="left")
-        self.video_toggle = ToggleButton(rowl, "+ Video", ACCENT, self._set_video_pref, width=8)
-        self.video_toggle.pack(side="left", padx=(8, 0))
-        self.video_toggle.set(bool(self.settings.get("video", True)))
-
-        row3 = tk.Frame(split, bg=PANEL)
-        row3.pack(fill="x", padx=14, pady=(8, 14))
-        self.job_lbl = tk.Label(row3, text="Ready.", bg=PANEL, fg=MUTED, anchor="w", font=(FONT, 9))
-        self.job_lbl.pack(fill="x")
-        self.job_bar = ttk.Progressbar(row3, mode="determinate", maximum=1000)
-        self.job_bar.pack(fill="x", pady=(4, 0))
-
+        self._build_transport(r)                     # bottom bar first so it keeps its height
+        side = tk.Frame(r, bg=SIDEBAR, width=int(270 * self.scale))
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        self._build_sidebar(side)
+        tk.Frame(r, bg=LINE, width=1).pack(side="left", fill="y")
+        main = tk.Frame(r, bg=BG)
+        main.pack(side="left", fill="both", expand=True)
+        self._build_main(main)
         if HAS_DND:
-            for w in (split, row, row2, row3, self.root):
-                try:
-                    w.drop_target_register(DND_FILES)
-                    w.dnd_bind("<<Drop>>", self.on_drop)
-                except Exception:
-                    pass
+            try:
+                self.root.drop_target_register(DND_FILES)
+                self.root.dnd_bind("<<Drop>>", self.on_drop)
+            except Exception:
+                pass
 
-        # ----- right main: mixer -----
-        mix = tk.Frame(right, bg=PANEL)
-        mix.pack(fill="both", expand=True, pady=(14, 0))
-        self.mix_frame = mix
-        head = tk.Frame(mix, bg=PANEL)
-        head.pack(fill="x", padx=14, pady=(12, 4))
-        self.title_lbl = tk.Label(head, text="Practice mixer", bg=PANEL, fg=TEXT, font=(FONT, 12, "bold"))
-        self.title_lbl.pack(side="left")
-        self.sub_lbl = tk.Label(head, text="Pick a song from the library", bg=PANEL, fg=MUTED, font=(FONT, 9))
-        self.sub_lbl.pack(side="left", padx=12)
-        self.export_btn = FlatButton(head, "Export mix...", self.export_mix)
-        self.export_btn.pack(side="right")
-        self.export_btn.set_enabled(False)
-        self.reset_btn = FlatButton(head, "Reset", self.reset_mix)
-        self.reset_btn.pack(side="right", padx=8)
-        self.video_btn = FlatButton(head, "▣  Video", self.show_video)
-        self.video_btn.pack(side="right")
-        self.video_btn.set_enabled(False)
-        self.tabs_btn = FlatButton(head, "♫  Tabs", self.tabs_menu)
-        self.tabs_btn.pack(side="right", padx=(0, 8))
-        self.tabs_btn.set_enabled(False)
-        self.lyrics_btn = FlatButton(head, "♪  Lyrics", self.lyrics_menu)
-        self.lyrics_btn.pack(side="right", padx=(0, 8))
-        self.lyrics_btn.set_enabled(False)
-
-        # transport
-        tr = tk.Frame(mix, bg=PANEL)
-        tr.pack(fill="x", padx=14, pady=(8, 4))
-        self.play_btn = FlatButton(tr, "▶  Play", self.toggle_play, primary=True, width=8)
+    # --- bottom bar: play controls that are always there
+    def _build_transport(self, r):
+        bar = tk.Frame(r, bg=SIDEBAR)
+        bar.pack(side="bottom", fill="x")
+        tk.Frame(bar, bg=LINE, height=1).pack(fill="x")
+        row = tk.Frame(bar, bg=SIDEBAR)
+        row.pack(fill="x", padx=16, pady=10)
+        self.play_btn = FlatButton(row, "▶", self.toggle_play, primary=True, width=3)
+        self.play_btn.config(font=(FONT, 13, "bold"), pady=4)
         self.play_btn.pack(side="left")
-        FlatButton(tr, "■  Stop", self.stop).pack(side="left", padx=(8, 4))
-        FlatButton(tr, "« 10s", lambda: self.skip(-10)).pack(side="left", padx=4)
-        FlatButton(tr, "10s »", lambda: self.skip(10)).pack(side="left", padx=4)
-        self.time_lbl = tk.Label(tr, text="0:00 / 0:00", bg=PANEL, fg=TEXT, font=(FONT, 10), width=12)
-        self.time_lbl.pack(side="right")
-        self.pos_scale = Slider(tr, 0, 1, 0, ACCENT, on_press=self._pos_press, on_release=self._pos_release)
-        self.pos_scale.pack(side="left", fill="x", expand=True, padx=12)
+        for text, cmd in (("■", self.stop), ("«10", lambda: self.skip(-10)), ("10»", lambda: self.skip(10))):
+            FlatButton(row, text, cmd, small=True, bg=SIDEBAR).pack(side="left", padx=(6, 0))
+        loop = tk.Frame(row, bg=SIDEBAR)
+        loop.pack(side="left", padx=(14, 0))
+        self.loop_btn = ToggleButton(loop, "⟲ Loop", ACCENT, self.toggle_loop, width=7, bg=PANEL2)
+        self.loop_btn.pack(side="left")
+        FlatButton(loop, "A", self.set_a, small=True, bg=SIDEBAR).pack(side="left", padx=(4, 0))
+        FlatButton(loop, "B", self.set_b, small=True, bg=SIDEBAR).pack(side="left", padx=(2, 0))
+        self.loop_lbl = tk.Label(loop, text="", bg=SIDEBAR, fg=MUTED, font=(FONT, 8))
+        self.loop_lbl.pack(side="left", padx=(6, 0))
 
-        lp = tk.Frame(mix, bg=PANEL)
-        lp.pack(fill="x", padx=14, pady=(2, 8))
-        tk.Label(lp, text="Practice loop", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
-        FlatButton(lp, "Set A", self.set_a).pack(side="left", padx=(10, 4))
-        FlatButton(lp, "Set B", self.set_b).pack(side="left", padx=4)
-        self.loop_btn = ToggleButton(lp, "Loop A-B", ACCENT, self.toggle_loop, width=9)
-        self.loop_btn.pack(side="left", padx=8)
-        self.loop_lbl = tk.Label(lp, text="", bg=PANEL, fg=MUTED, font=(FONT, 9))
-        self.loop_lbl.pack(side="left")
-        tk.Label(lp, text="Master", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="right", padx=(8, 0))
-        self.master_scale = Slider(lp, 0, 1.5, 1.0, TEXT, length=160,
+        right = tk.Frame(row, bg=SIDEBAR)
+        right.pack(side="right")
+        self.render_lbl = tk.Label(right, text="", bg=SIDEBAR, fg=WARNING, font=(FONT, 9))
+        self.render_lbl.pack(side="left", padx=(0, 10))
+        for name, minus, plus in (("Speed", lambda: self.change_speed(-0.05), lambda: self.change_speed(0.05)),
+                                  ("Key", lambda: self.change_key(-1), lambda: self.change_key(1))):
+            g = tk.Frame(right, bg=PANEL2)
+            g.pack(side="left", padx=(0, 8))
+            tk.Label(g, text=name, bg=PANEL2, fg=MUTED, font=(FONT, 9)).pack(side="left", padx=(8, 2))
+            FlatButton(g, "−", minus, small=True).pack(side="left")
+            val = tk.Label(g, text="", bg=PANEL2, fg=TEXT, width=5, font=(FONT, 10, "bold"), cursor="hand2")
+            val.pack(side="left")
+            FlatButton(g, "+", plus, small=True).pack(side="left", padx=(0, 4))
+            if name == "Speed":
+                self.speed_lbl = val
+                val.bind("<Button-1>", lambda e: self.change_speed(None))
+            else:
+                self.key_lbl = val
+                val.bind("<Button-1>", lambda e: self.change_key(None))
+        tk.Label(right, text="Vol", bg=SIDEBAR, fg=MUTED, font=(FONT, 9)).pack(side="left", padx=(6, 2))
+        self.master_scale = Slider(right, 0, 1.5, 1.0, TEXT, length=90, bg=SIDEBAR,
                                    command=lambda v: setattr(self.mixer, "master", float(v)))
-        self.master_scale.pack(side="right")
+        self.master_scale.pack(side="left")
 
-        pk = tk.Frame(mix, bg=PANEL)
-        pk.pack(fill="x", padx=14, pady=(0, 6))
-        tk.Label(pk, text="Speed", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
-        FlatButton(pk, "−", lambda: self.change_speed(-0.05)).pack(side="left", padx=(10, 2))
-        self.speed_lbl = tk.Label(pk, text="100%", bg=PANEL, fg=TEXT, width=6, font=(FONT, 10, "bold"), cursor="hand2")
-        self.speed_lbl.pack(side="left")
-        self.speed_lbl.bind("<Button-1>", lambda e: self.change_speed(None))
-        FlatButton(pk, "+", lambda: self.change_speed(0.05)).pack(side="left", padx=2)
-        tk.Label(pk, text="Key", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left", padx=(22, 0))
-        FlatButton(pk, "−", lambda: self.change_key(-1)).pack(side="left", padx=(10, 2))
-        self.key_lbl = tk.Label(pk, text="0", bg=PANEL, fg=TEXT, width=4, font=(FONT, 10, "bold"), cursor="hand2")
-        self.key_lbl.pack(side="left")
-        self.key_lbl.bind("<Button-1>", lambda e: self.change_key(None))
-        FlatButton(pk, "+", lambda: self.change_key(1)).pack(side="left", padx=2)
-        self.render_lbl = tk.Label(pk, text="", bg=PANEL, fg="#ffb347", font=(FONT, 9))
-        self.render_lbl.pack(side="left", padx=12)
-        self.songkey_lbl = tk.Label(pk, text="", bg=PANEL, fg=TEXT, font=(FONT, 10, "bold"))
-        self.songkey_lbl.pack(side="right")
+        self.time_lbl = tk.Label(row, text="0:00", bg=SIDEBAR, fg=TEXT, font=(FONT, 10), width=5)
+        self.time_lbl.pack(side="left", padx=(14, 0))
+        self.total_lbl = tk.Label(row, text="0:00", bg=SIDEBAR, fg=MUTED, font=(FONT, 10), width=5)
+        self.total_lbl.pack(side="right", padx=(0, 12))
+        self.pos_scale = Slider(row, 0, 1, 0, ACCENT, on_press=self._pos_press, on_release=self._pos_release,
+                                bg=SIDEBAR)
+        self.pos_scale.pack(side="left", fill="x", expand=True, padx=6)
 
-        self.lane = ChordLane(mix)
-        self.lane.pack(fill="x", padx=14, pady=(0, 6))
+    # --- left: library
+    def _build_sidebar(self, side):
+        head = tk.Frame(side, bg=SIDEBAR)
+        head.pack(fill="x", padx=14, pady=(14, 0))
+        tk.Label(head, text=APP_NAME, bg=SIDEBAR, fg=TEXT, font=(FONT, 13, "bold")).pack(side="left")
+        gear = tk.Label(head, text="⚙", bg=SIDEBAR, fg=MUTED, font=(FONT, 15), cursor="hand2")
+        gear.pack(side="right")
+        gear.bind("<Button-1>", lambda e: self.open_settings())
+        gear.bind("<Enter>", lambda e: gear.config(fg=TEXT))
+        gear.bind("<Leave>", lambda e: gear.config(fg=MUTED))
+        self.device_lbl = tk.Label(side, text="Starting AI engine...", bg=SIDEBAR, fg=MUTED, font=(FONT, 9),
+                                   anchor="w")
+        self.device_lbl.pack(fill="x", padx=14)
+        self.update_slot = tk.Frame(side, bg=SIDEBAR)
+        self.update_slot.pack(fill="x", padx=14)
+        self.update_btn = FlatButton(self.update_slot, "", self.do_update, primary=True)
+        self.update_info = None
+        FlatButton(side, "+  Add song", self.open_add_dialog, primary=True).pack(fill="x", padx=14, pady=(14, 10))
 
-        tk.Frame(mix, bg=LINE, height=1).pack(fill="x", padx=14, pady=(4, 0))
-        self.rows_frame = tk.Frame(mix, bg=PANEL)
-        self.rows_frame.pack(fill="x", padx=14, pady=8)
-        self.empty_lbl = tk.Label(self.rows_frame, text="Split a song or pick one from the library\nto see its instruments here.",
-                                  bg=PANEL, fg=MUTED, font=(FONT, 11), justify="center")
-        self.empty_lbl.pack(expand=True, pady=20)
+        self.search_var = tk.StringVar()
+        self.search = tk.Entry(side, textvariable=self.search_var, bg=PANEL2, fg=MUTED, insertbackground=TEXT,
+                               relief="flat", font=(FONT, 10), highlightthickness=0)
+        self.search.pack(fill="x", padx=14, ipady=5)
+        self.search.insert(0, self.SEARCH_HINT)
+        self.search.bind("<FocusIn>", lambda e: self._search_focus(True))
+        self.search.bind("<FocusOut>", lambda e: self._search_focus(False))
+        self.search_var.trace_add("write", lambda *a: self._show_library())
 
-        # Lyrics panel: fills the space under the instruments
-        self.lyr_panel = tk.Frame(mix, bg=PANEL2)
-        self.lyr_panel.pack(fill="both", expand=True, padx=14, pady=(0, 12))
-        bar = tk.Frame(self.lyr_panel, bg=PANEL2)
-        bar.pack(fill="x", padx=10, pady=(6, 0))
-        tk.Label(bar, text="LYRICS", bg=PANEL2, fg=MUTED, font=(FONT, 8, "bold")).pack(side="left")
-        self.lyr_window_btn = FlatButton(bar, "⤢  Lyrics window", self.open_lyrics_window)
-        self.lyr_window_btn.config(font=(FONT, 9), pady=3)
-        self.lyr_window_btn.pack(side="right")
-        self.lyr_get_btn = FlatButton(bar, "Get lyrics", lambda: self.get_lyrics("auto"))
-        self.lyr_get_btn.config(font=(FONT, 9), pady=3)
-        body = tk.Frame(self.lyr_panel, bg=PANEL2)
-        body.pack(fill="both", expand=True)
-        inner = tk.Frame(body, bg=PANEL2)
-        inner.place(relx=0.5, rely=0.5, anchor="center")
-        self.lyr_prev = tk.Label(inner, text="", bg=PANEL2, fg="#5d6475", font=(FONT, 12))
+        # status area (splitting progress, messages) at the bottom of the sidebar
+        self.status_box = tk.Frame(side, bg=SIDEBAR)
+        self.status_box.pack(side="bottom", fill="x", padx=14, pady=(6, 12))
+        self.job_lbl = tk.Label(self.status_box, text="", bg=SIDEBAR, fg=MUTED, font=(FONT, 9), anchor="w",
+                                justify="left", wraplength=int(235 * self.scale))
+        self.job_lbl.pack(fill="x")
+        self.job_bar = ttk.Progressbar(self.status_box, mode="determinate", maximum=1000)
+        self.cancel_btn = FlatButton(self.status_box, "Cancel", self.cancel_jobs, small=True)
+
+        tk.Label(side, text="YOUR SONGS", bg=SIDEBAR, fg=DIM, font=(FONT, 8, "bold")).pack(anchor="w", padx=14,
+                                                                                             pady=(14, 4))
+        self.lib = LibraryList(side, self._lib_select, self._lib_context)
+        self.lib.pack(fill="both", expand=True, padx=2)
+
+    # --- right: the song
+    def _build_main(self, main):
+        self.empty_frame = tk.Frame(main, bg=BG)
+        box = tk.Frame(self.empty_frame, bg=BG)
+        box.place(relx=0.5, rely=0.42, anchor="center")
+        tk.Label(box, text="♫", bg=BG, fg=ACCENT, font=(FONT, 36)).pack()
+        tk.Label(box, text="Pick a song, or add a new one", bg=BG, fg=TEXT, font=(FONT, 16, "bold")).pack(pady=(4, 4))
+        tk.Label(box, text="Split any song into vocals, drums, bass, guitar, keys and other,\n"
+                           "then practice with chords, lyrics and tabs.",
+                 bg=BG, fg=MUTED, font=(FONT, 10), justify="center").pack()
+        FlatButton(box, "+  Add song", self.open_add_dialog, primary=True).pack(pady=(16, 0))
+
+        self.song_frame = sf = tk.Frame(main, bg=BG)
+        head = tk.Frame(sf, bg=BG)
+        head.pack(fill="x", padx=22, pady=(18, 10))
+        titles = tk.Frame(head, bg=BG)
+        titles.pack(side="left", fill="x", expand=True)
+        self.title_lbl = tk.Label(titles, text="", bg=BG, fg=TEXT, font=(FONT, 17, "bold"), anchor="w")
+        self.title_lbl.pack(fill="x")
+        self.songkey_lbl = tk.Label(titles, text="", bg=BG, fg=MUTED, font=(FONT, 10), anchor="w")
+        self.songkey_lbl.pack(fill="x")
+        self.export_btn = MenuButton(head, "Export", self._fill_export_menu)
+        self.export_btn.pack(side="right")
+        self.screen_btn = MenuButton(head, "Show on screen", self._fill_screen_menu)
+        self.screen_btn.pack(side="right", padx=8)
+
+        nav = tk.Frame(sf, bg=BG)
+        nav.pack(fill="x", padx=22)
+        self.view_seg = Segmented(nav, [("mixer", "Mixer"), ("lyrics", "Lyrics"), ("tabs", "Tabs")],
+                                  self.show_view)
+        self.view_seg.pack(side="left")
+        self.lane = ChordLane(sf, bg=PANEL)
+        self.lane.pack(fill="x", padx=22, pady=(12, 10))
+
+        self.views = tk.Frame(sf, bg=BG)
+        self.views.pack(fill="both", expand=True, padx=22, pady=(0, 16))
+        self.view_frames = {}
+        self._build_mixer_view(self.views)
+        self._build_lyrics_view(self.views)
+        self._build_tabs_view(self.views)
+        self.current_view = "mixer"
+        self.show_view("mixer")
+        self._set_song_visible(False)
+
+    def _build_mixer_view(self, parent):
+        v = self.view_frames["mixer"] = tk.Frame(parent, bg=PANEL)
+        bar = tk.Frame(v, bg=PANEL)
+        bar.pack(fill="x", padx=16, pady=(12, 0))
+        tk.Label(bar, text="Drag a fader to change an instrument's volume, double-click to reset it.",
+                 bg=PANEL, fg=DIM, font=(FONT, 9)).pack(side="left")
+        FlatButton(bar, "Reset mix", self.reset_mix, small=True).pack(side="right")
+        self.rows_frame = tk.Frame(v, bg=PANEL)
+        self.rows_frame.pack(fill="both", expand=True, padx=16, pady=(8, 4))
         from karaoke import KaraokeLine
-        self.lyr_cur_big = KaraokeLine(inner, bg=PANEL2, base=TEXT, lit="#4fc3ff", family=FONT,
-                                       max_size=22, shadow=False)
-        self.lyr_n1 = tk.Label(inner, text="", bg=PANEL2, fg=MUTED, font=(FONT, 13))
-        self.lyr_n2 = tk.Label(inner, text="", bg=PANEL2, fg="#5d6475", font=(FONT, 12))
+        self.mix_lyric = KaraokeLine(v, bg=PANEL, base=TEXT, lit=LIT, family=FONT, max_size=15, shadow=False)
+        self.mix_lyric.pack(fill="x", padx=16, pady=(0, 12))
+
+    def _build_lyrics_view(self, parent):
+        v = self.view_frames["lyrics"] = tk.Frame(parent, bg=PANEL)
+        bar = tk.Frame(v, bg=PANEL)
+        bar.pack(fill="x", padx=16, pady=(12, 0))
+        self.lyr_source = tk.Label(bar, text="", bg=PANEL, fg=DIM, font=(FONT, 9))
+        self.lyr_source.pack(side="left")
+        self.lyrics_btn = MenuButton(bar, "Lyrics options", self._fill_lyrics_menu, small=True)
+        self.lyrics_btn.pack(side="right")
+        self.lyr_window_btn = FlatButton(bar, "⤢  Lyrics window", self.open_lyrics_window, small=True)
+        self.lyr_get_btn = FlatButton(bar, "Get lyrics", lambda: self.get_lyrics("auto"), primary=True, small=True)
+        body = tk.Frame(v, bg=PANEL)
+        body.pack(fill="both", expand=True)
+        inner = tk.Frame(body, bg=PANEL)
+        inner.place(relx=0.5, rely=0.5, anchor="center")
+        self.lyr_prev = tk.Label(inner, text="", bg=PANEL, fg=DIM, font=(FONT, 12))
+        from karaoke import KaraokeLine
+        self.lyr_cur_big = KaraokeLine(inner, bg=PANEL, base=TEXT, lit=LIT, family=FONT, max_size=24, shadow=False)
+        self.lyr_n1 = tk.Label(inner, text="", bg=PANEL, fg=MUTED, font=(FONT, 13))
+        self.lyr_n2 = tk.Label(inner, text="", bg=PANEL, fg=DIM, font=(FONT, 12))
         self._lyr_rows = None
         body.bind("<Configure>", self._fit_lyrics_panel)
         self.lyrics_win = None
-        self._set_lyrics_panel(None)
+
+    def _build_tabs_view(self, parent):
+        v = self.view_frames["tabs"] = tk.Frame(parent, bg=PANEL)
+        bar = tk.Frame(v, bg=PANEL)
+        bar.pack(fill="x", padx=16, pady=(12, 0))
+        self.tab_seg = Segmented(bar, [("bass", "Bass"), ("lead", "Guitar: solos"), ("all", "Guitar: all notes")],
+                                 self._tab_choice, font_size=9)
+        self.tab_seg.pack(side="left")
+        self.tab_btns = []
+        for text, cmd in (("⤢  Pop out", self._tab_popout), ("Export text tab...", lambda: self._tab_export("text")),
+                          ("Export MIDI...", lambda: self._tab_export("midi"))):
+            b = FlatButton(bar, text, cmd, small=True)
+            b.pack(side="right", padx=(6, 0))
+            self.tab_btns.append(b)
+        self.tab_area = tk.Frame(v, bg=PANEL)
+        self.tab_area.pack(fill="both", expand=True, padx=16, pady=(10, 4))
+        tk.Label(v, text="Made by AI from the stem: great for learning, but check tricky parts by ear. "
+                         "Click the tab to jump there.", bg=PANEL, fg=DIM, font=(FONT, 9)).pack(anchor="w", padx=16,
+                                                                                                pady=(0, 10))
+        self.tab_choice = "bass"
+        self.tab_panel = None
+
+    def show_view(self, name):
+        self.current_view = name
+        for k, f in self.view_frames.items():
+            if k == name:
+                f.pack(fill="both", expand=True)
+            else:
+                f.pack_forget()
+        self.view_seg.select(name)
+        if name == "tabs" and self.current:
+            self._refresh_tabs_view()
+
+    def _set_song_visible(self, on):
+        if on:
+            self.empty_frame.pack_forget()
+            self.song_frame.pack(fill="both", expand=True)
+        else:
+            self.song_frame.pack_forget()
+            self.empty_frame.pack(fill="both", expand=True)
+
+    SEARCH_HINT = "Search songs"
+
+    def _search_focus(self, focused):
+        if focused and self.search.get() == self.SEARCH_HINT:
+            self.search.delete(0, "end")
+            self.search.config(fg=TEXT)
+        elif not focused and not self.search.get():
+            self.search.insert(0, self.SEARCH_HINT)
+            self.search.config(fg=MUTED)
+
+    # --- dialogs
+    def open_add_dialog(self):
+        from dialogs import AddSongDialog
+        AddSongDialog(self)
+
+    def open_settings(self):
+        from dialogs import SettingsDialog
+        SettingsDialog(self)
+
+    @property
+    def version(self):
+        return APP_VERSION
+
+    @property
+    def has_dnd(self):
+        return HAS_DND
+
+    def model_short(self):
+        v = self.model_var.get()
+        return f"{v.split(':')[0]} ({'6' if '6 stems' in v else '4'} stems)"
+
+    def save_settings(self):
+        save_settings(self.settings)
+
+    def save_choice(self):
+        self._save_choice()
+
+    def check_updates_now(self, parent=None):
+        def work():
+            try:
+                import updater
+                info = updater.check(APP_VERSION)
+                self.events.put(("update_available", info) if info else ("status", "You have the latest version."))
+            except Exception:
+                self.events.put(("status", "Couldn't check for updates (offline?)."))
+        self.job_lbl.config(text="Checking for updates...")
+        threading.Thread(target=work, daemon=True).start()
 
     def _fit_lyrics_panel(self, e):
         """Show as many lyric lines as fit: current only, then + next, then all four."""
@@ -599,21 +515,24 @@ class App:
 
     def _set_lyrics_panel(self, data):
         """Show the lyric lines, or a hint and a Get lyrics button."""
+        self.lyr_get_btn.pack_forget()
+        self.lyr_window_btn.pack_forget()
         if data:
-            self.lyr_get_btn.pack_forget()
-            self.lyr_window_btn.pack(side="right")
+            self.lyr_window_btn.pack(side="right", padx=(0, 8))
             self.lyr_n1.config(text="")
+            src = data.get("source", "")
+            self.lyr_source.config(text=("Lyrics from " + src) if src else "")
         else:
-            self.lyr_window_btn.pack_forget()
             for w in (self.lyr_prev, self.lyr_n2):
                 w.config(text="")
             self.lyr_cur_big.show([], 0)
+            self.mix_lyric.show([], 0)
+            self.lyr_source.config(text="")
             if self.current:
-                self.lyr_get_btn.pack(side="right")
-                self.lyr_prev.config(text="")
-                self.lyr_n1.config(text="No lyrics for this song yet")
+                self.lyr_get_btn.pack(side="right", padx=(0, 8))
+                self.lyr_n1.config(text="No lyrics for this song yet. Click Get lyrics to find them online,\n"
+                                        "or have the AI write them from the vocals.")
             else:
-                self.lyr_get_btn.pack_forget()
                 self.lyr_n1.config(text="")
 
     def open_lyrics_window(self):
@@ -626,6 +545,109 @@ class App:
         keys = {"<space>": self.toggle_play, "<Left>": lambda: self.skip(-5), "<Right>": lambda: self.skip(5)}
         self.lyrics_win = LyricsWindow(self.root, self.current["title"], self._current_lyrics,
                                        self._current_chord_text, keys)
+
+    # --- menus
+    def _fill_screen_menu(self, m):
+        if not self.current:
+            m.add_command(label="Pick a song first", state="disabled")
+            return
+        if self._video_path():
+            m.add_command(label="Video window", command=self.show_video)
+        elif self.current.get("video_page"):
+            m.add_command(label="Video window (download the video first)", command=self.show_video,
+                          state="disabled" if self.video_busy else "normal")
+        else:
+            m.add_command(label="Video window (no video for this song)", state="disabled")
+        m.add_command(label="Lyrics window" if self.lyrics_data else "Lyrics window (get lyrics first)",
+                      command=self.open_lyrics_window, state="normal" if self.lyrics_data else "disabled")
+        stems = self.current["stems"]
+        m.add_separator()
+        m.add_command(label="Bass tab window", command=lambda: self.open_tab("bass", "bass", "lead", popout=True),
+                      state="normal" if "bass" in stems else "disabled")
+        m.add_command(label="Guitar tab window", command=lambda: self.open_tab("guitar", "guitar", "lead", popout=True),
+                      state="normal" if "guitar" in stems else "disabled")
+        m.add_separator()
+        m.add_command(label="Tip: drag a window to the projector, then double-click it for fullscreen",
+                      state="disabled")
+
+    def _fill_export_menu(self, m):
+        if not self.current:
+            m.add_command(label="Pick a song first", state="disabled")
+            return
+        m.add_command(label="Export mix (what you hear)...", command=self.export_mix)
+        m.add_command(label="Show the stem files", command=self.open_song_folder)
+        m.add_separator()
+        m.add_command(label="Tabs and MIDI: open the Tabs view", command=lambda: self.show_view("tabs"))
+
+    # --- library
+    def _lib_select(self, item):
+        self.load_song(item)
+
+    def _lib_context(self, event, item):
+        from ui import make_menu
+        m = make_menu(self.root)
+        m.add_command(label="Open", command=lambda: (self.lib.select(item["folder"]), self.load_song(item)))
+        m.add_command(label="Show in folder", command=lambda: self._open_path(item["folder"]))
+        m.add_command(label="Rename...", command=lambda: self._rename_song(item))
+        m.add_command(label="Detect chords again", command=lambda: self._redetect_chords(item))
+        m.add_separator()
+        m.add_command(label="Delete...", command=lambda: self._delete_song(item))
+        m.tk_popup(event.x_root, event.y_root)
+
+    def _open_path(self, target):
+        if sys.platform == "win32":
+            os.startfile(target)
+        else:
+            import subprocess
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", target])
+
+    def _rename_song(self, item):
+        from tkinter import simpledialog
+        name = simpledialog.askstring(APP_NAME, "New name for this song:", initialvalue=item["title"],
+                                      parent=self.root)
+        if name and name.strip():
+            update_meta(item["folder"], title=name.strip())
+            if self.current and self.current["folder"] == item["folder"]:
+                self.current["title"] = name.strip()
+                self.title_lbl.config(text=name.strip())
+            self.refresh_library()
+
+    def _redetect_chords(self, item):
+        try:
+            (Path(item["folder"]) / "chords.json").unlink()
+        except Exception:
+            pass
+        if self.current and self.current["folder"] == item["folder"]:
+            self._load_chords(self.current)
+        else:
+            self._detect_chords(item)
+
+    def _delete_song(self, item):
+        if not messagebox.askyesno(APP_NAME, f"Delete \"{item['title']}\"?\n\nIts stems, lyrics, video and "
+                                             "notes will be removed from your computer."):
+            return
+        if self.current and self.current["folder"] == item["folder"]:
+            self.unload_song()
+        import shutil
+        try:
+            shutil.rmtree(item["folder"])
+        except Exception as e:
+            messagebox.showerror(APP_NAME, f"Couldn't delete it:\n\n{e}")
+        self.refresh_library()
+
+    def unload_song(self):
+        self.mixer.stop()
+        self.mixer.close()
+        self.close_video()
+        for w in list(self.tab_windows.values()):
+            w.close()
+        self.tab_windows = {}
+        if self.lyrics_win is not None:
+            self.lyrics_win.close()
+            self.lyrics_win = None
+        self.current = None
+        self.lib.select(None)
+        self._set_song_visible(False)
 
     # ---------- engine ----------
     def _start_engine(self):
@@ -655,7 +677,10 @@ class App:
         if kind == "engine":
             self.separator = ev[1]
             gpu = self.separator.device in ("cuda", "mps")
-            self.device_lbl.config(text=self.separator.device_label, fg=("#7bd88f" if gpu else "#ffb347"))
+            short = self.separator.device_label.replace("NVIDIA GeForce ", "").replace("NVIDIA ", "")
+            if not gpu:
+                short = "CPU only (no supported GPU)"
+            self.device_lbl.config(text=short, fg=("#7bd88f" if gpu else "#ffb347"))
             if not gpu and not self.settings.get("model_set_by_user"):
                 self.model_var.set("Fast: 6 stems, Demucs")
             if self.job_queue and not self.worker:
@@ -667,27 +692,29 @@ class App:
         elif kind == "status":
             self.job_lbl.config(text=ev[1])
         elif kind == "progress":
-            self.job_bar["value"] = int(ev[1] * 1000)
+            self._progress(ev[1])
         elif kind == "song_done":
             self.refresh_library(select_folder=ev[1])
         elif kind == "song_error":
             messagebox.showerror(APP_NAME, f"Couldn't split \"{ev[1]}\":\n\n{ev[2]}")
         elif kind == "all_done":
             self.worker = None
-            self.cancel_btn.set_enabled(False)
-            self.job_bar["value"] = 0
+            self._set_busy(False)
+            self._progress(0)
             self.job_lbl.config(text=ev[1])
+            self._show_library()
         elif kind == "video_ready":
             self.video_busy = False
-            self.job_bar["value"] = 0
+            self._progress(0)
             self.job_lbl.config(text="Video ready.")
             if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
                 self.current["video"] = ev[2]
                 self._update_video_btn()
                 self.show_video()
+            self.refresh_library()
         elif kind == "video_error":
             self.video_busy = False
-            self.job_bar["value"] = 0
+            self._progress(0)
             self._update_video_btn()
             messagebox.showerror(APP_NAME, ev[1])
         elif kind == "render_progress":
@@ -715,35 +742,37 @@ class App:
         elif kind == "lyrics_done":
             self.lyrics_busy = False
             self.lyrics_btn.set_enabled(bool(self.current))
-            self.job_bar["value"] = 0
+            self._progress(0)
             if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
                 self.lyrics_data = ev[2]
                 self._set_lyrics_panel(ev[2])
                 if self.video_win is not None:
                     self.video_win.set_lyrics_visible(True)
+            self.refresh_library()
             self.job_lbl.config(text="Lyrics ready (" + ev[2].get("source", "") + ").")
         elif kind == "lyrics_error":
             self.lyrics_busy = False
             self.lyrics_btn.set_enabled(bool(self.current))
-            self.job_bar["value"] = 0
+            self._progress(0)
             self.job_lbl.config(text="Ready.")
             messagebox.showerror(APP_NAME, "Couldn't get lyrics:\n\n" + ev[1])
         elif kind == "tabs_done":
             self.tabs_busy = False
-            self.job_bar["value"] = 0
+            self._progress(0)
             self.job_lbl.config(text="Ready.")
             if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
-                self.tabs_btn.set_enabled(True)
-                self._show_tab(ev[2], ev[3], ev[4], ev[5])
+                self._show_tab(ev[2], ev[3], ev[4], ev[5], popout=self._tab_popout_pending)
+            self._tab_popout_pending = False
         elif kind == "tabs_error":
             self.tabs_busy = False
-            self.tabs_btn.set_enabled(bool(self.current))
-            self.job_bar["value"] = 0
+            self._tab_popout_pending = False
+            self._refresh_tabs_view()
+            self._progress(0)
             messagebox.showerror(APP_NAME, "Couldn't make the tab:\n\n" + ev[1])
         elif kind == "update_available":
             self.update_info = ev[1]
             self.update_btn.config(text=f"⬆  Update to {ev[1]['version']}")
-            self.update_btn.pack(side="right", padx=(0, 10), before=self.out_lbl)
+            self.update_btn.pack(fill="x", pady=(10, 0))
         elif kind == "update_applied":
             import updater
             try:
@@ -762,10 +791,10 @@ class App:
         elif kind == "export_done":
             self.export_btn.set_enabled(True)
             self.job_lbl.config(text=f"Exported: {ev[1]}")
-            self.job_bar["value"] = 0
+            self._progress(0)
         elif kind == "export_error":
             self.export_btn.set_enabled(True)
-            self.job_bar["value"] = 0
+            self._progress(0)
             messagebox.showerror(APP_NAME, f"Export failed:\n\n{ev[1]}")
 
     # ---------- updates ----------
@@ -827,37 +856,15 @@ class App:
         else:
             messagebox.showinfo(APP_NAME, "Drop audio files (MP3, WAV, FLAC, M4A...).")
 
-    LINK_HINT = "Paste a YouTube or Spotify link (song or playlist) and press Enter"
-
-    def _set_link_hint(self):
-        if not self.link_var.get().strip():
-            self.link_entry.config(fg=MUTED)
-            self.link_var.set(self.LINK_HINT)
-
-    def _link_focus_in(self, _e=None):
-        if self.link_var.get() == self.LINK_HINT:
-            self.link_var.set("")
-            self.link_entry.config(fg=TEXT)
-
-    def _set_video_pref(self, on):
-        self.settings["video"] = on
-        save_settings(self.settings)
-
-    def add_link(self):
-        text = self.link_var.get().strip()
-        if not text or text == self.LINK_HINT:
-            self.link_entry.focus_set()
-            return
+    def add_links(self, text: str) -> bool:
         links = [t for t in text.split() if online.is_link(t)]
         if not links:
             messagebox.showinfo(APP_NAME, "That doesn't look like a link.\n\n"
                                 "Paste a YouTube link (youtube.com/... or youtu.be/...) "
                                 "or a Spotify song link (open.spotify.com/track/...).")
-            return
-        self.link_var.set("")
-        self.root.focus_set()
-        self._set_link_hint()
+            return False
         self.queue_items([{"kind": "link", "value": u} for u in links])
+        return True
 
     def queue_files(self, files: list[str]):
         self.queue_items([{"kind": "file", "value": f} for f in files])
@@ -872,9 +879,26 @@ class App:
         else:
             self.job_lbl.config(text=f"Added. {len(self.job_queue)} more song(s) in the queue.")
 
+    def _progress(self, frac):
+        """Show the sidebar progress bar only while something is running."""
+        if frac and frac > 0:
+            if not self.job_bar.winfo_ismapped():
+                self.job_bar.pack(fill="x", pady=(4, 0), before=self.cancel_btn if self.cancel_btn.winfo_ismapped() else None)
+            self.job_bar["value"] = int(frac * 1000)
+        else:
+            self.job_bar["value"] = 0
+            if not self.worker:
+                self.job_bar.pack_forget()
+
+    def _set_busy(self, on):
+        if on:
+            self.cancel_btn.pack(anchor="e", pady=(6, 0))
+        else:
+            self.cancel_btn.pack_forget()
+
     def _run_jobs(self):
         self.cancel_event.clear()
-        self.cancel_btn.set_enabled(True)
+        self._set_busy(True)
         model = MODELS[self.model_var.get()]
         quality = QUALITY[self.quality_var.get()]
         out_root = self.settings["output_dir"]
@@ -998,31 +1022,50 @@ class App:
             self.refresh_library()
 
     def _update_out_label(self):
-        p = self.settings["output_dir"]
-        parts = Path(p).parts
-        short = p if len(parts) <= 2 else "...\\" + "\\".join(parts[-2:])
-        self.out_lbl.config(text="Saving to: " + short)
+        pass  # the save folder is shown in Settings
 
     # ---------- library ----------
     def refresh_library(self, select_folder: str | None = None):
+        import soundfile as sf
         self.library = list_library(self.settings["output_dir"])
-        self.lib_list.delete(0, "end")
         for item in self.library:
-            n = len(item["stems"])
-            self.lib_list.insert("end", f"  {item['title']}   ·  {n} stems")
+            folder = Path(item["folder"])
+            bits = []
+            ch = chordlib.load(item["folder"])
+            if ch and ch.get("key"):
+                bits.append(chordlib.key_label(ch["key"]))
+                if ch.get("bpm"):
+                    bits.append(f"{int(round(ch['bpm']))} BPM")
+            try:
+                bits.append(fmt_time(sf.info(str(folder / f"{item['stems'][0]}.wav")).duration))
+            except Exception:
+                pass
+            badges = []
+            if item.get("video") and (folder / item["video"]).is_file():
+                badges.append("▶")
+            if (folder / lyricslib.LRC_NAME).is_file():
+                badges.append("♪")
+            item["details"] = "  ·  ".join(bits) + (("    " + " ".join(badges)) if badges else "")
+        self._show_library()
         if select_folder:
-            for i, item in enumerate(self.library):
+            for item in self.library:
                 if os.path.normcase(item["folder"]) == os.path.normcase(select_folder):
                     if not (self.mixer.playing and self.current):
-                        self.lib_list.selection_clear(0, "end")
-                        self.lib_list.selection_set(i)
+                        self.lib.select(item["folder"])
                         self.load_song(item)
                     break
 
-    def on_library_select(self, _e=None):
-        sel = self.lib_list.curselection()
-        if sel:
-            self.load_song(self.library[sel[0]])
+    def _show_library(self):
+        q = self.search_var.get().strip().lower() if hasattr(self, "search_var") else ""
+        if q == self.SEARCH_HINT.lower():
+            q = ""
+        items = [i for i in self.library if q in i["title"].lower()] if q else self.library
+        if not self.library:
+            empty = "No songs yet. Click Add song to split your first one."
+        else:
+            empty = "No songs match your search."
+        self.lib.set_items(items, empty)
+        self.lib.select(self.current["folder"] if self.current else None)
 
     def open_song_folder(self):
         target = self.current["folder"] if self.current else self.settings["output_dir"]
@@ -1046,9 +1089,10 @@ class App:
             return
         self.close_video()
         self.current = item
+        self._set_song_visible(True)
+        self.lib.select(item["folder"])
         self.title_lbl.config(text=item["title"])
-        self._update_video_btn()
-        self.sub_lbl.config(text=f"{len(item['stems'])} stems  ·  {fmt_time(self.mixer.duration_seconds)}")
+        self.total_lbl.config(text=fmt_time(self.mixer.duration_seconds))
         self.pos_scale.region = None
         self.pos_scale.set_range(max(1.0, self.mixer.duration_seconds))
         self.pos_scale.set(0)
@@ -1070,7 +1114,12 @@ class App:
             self.lyrics_win = None
         self._set_lyrics_panel(self.lyrics_data)
         self.lyrics_btn.set_enabled(not self.lyrics_busy)
-        self.tabs_btn.set_enabled(any(s in item["stems"] for s in ("bass", "guitar")) and not self.tabs_busy)
+        self.tab_choice = "bass" if "bass" in item["stems"] else "lead"
+        self.tab_seg.select(self.tab_choice)
+        self.tab_seg.set_enabled("bass", "bass" in item["stems"])
+        for k in ("lead", "all"):
+            self.tab_seg.set_enabled(k, "guitar" in item["stems"])
+        self._refresh_tabs_view()
         self._build_rows()
         if self.mixer.error:
             messagebox.showwarning(APP_NAME, "No audio output device found, so playback won't work.\n"
@@ -1080,32 +1129,30 @@ class App:
         for w in self.rows_frame.winfo_children():
             w.destroy()
         self.stem_rows = []
+        self.levels = [0.0] * len(self.mixer.names)
         for i, stem in enumerate(self.mixer.names):
             color = STEM_COLORS.get(stem, ACCENT)
-            row = tk.Frame(self.rows_frame, bg=PANEL)
-            row.pack(fill="x", pady=3)
-            tk.Frame(row, bg=color, width=6, height=34).pack(side="left")
-            tk.Label(row, text=STEM_LABELS.get(stem, stem.title()), bg=PANEL, fg=TEXT,
-                     font=(FONT, 11, "bold"), width=9, anchor="w").pack(side="left", padx=(10, 6))
-            mute = ToggleButton(row, "Mute", DANGER, lambda v, i=i: self._set_mute(i, v))
-            mute.pack(side="left", padx=3)
-            solo = ToggleButton(row, "Solo", "#ffd34d", lambda v, i=i: self._set_solo(i, v))
-            solo.pack(side="left", padx=3)
-            pct = tk.Label(row, text="100%", bg=PANEL, fg=MUTED, width=5, font=(FONT, 9))
-            pct.pack(side="right")
 
-            def on_vol(v, i=i, pct=pct):
+            def on_vol(v, i=i):
                 self.mixer.volumes[i] = float(v)
-                pct.config(text=f"{int(round(float(v) * 100))}%")
-            sc = Slider(row, 0, 1.5, 1.0, color, command=on_vol)
-            sc.pack(side="left", fill="x", expand=True, padx=(14, 8))
-            self.stem_rows.append({"mute": mute, "solo": solo, "var": sc, "pct": pct})
+            strip = ChannelStrip(self.rows_frame, STEM_LABELS.get(stem, stem.title()), color, on_vol,
+                                 lambda v, i=i: self._set_mute(i, v), lambda v, i=i: self._set_solo(i, v))
+            strip.pack(side="left", fill="both", expand=True, padx=4)
+            self.stem_rows.append({"mute": strip.mute, "solo": strip.solo, "var": strip, "pct": strip.pct,
+                                   "strip": strip})
 
     def _set_mute(self, i, v):
         self.mixer.mutes[i] = v
+        self._update_dim()
 
     def _set_solo(self, i, v):
         self.mixer.solos[i] = v
+        self._update_dim()
+
+    def _update_dim(self):
+        g = self.mixer.gains()
+        for i, r in enumerate(self.stem_rows):
+            r["strip"].set_dim(g[i] == 0 and (self.mixer.mutes[i] or any(self.mixer.solos)))
 
     def reset_mix(self):
         if not self.current:
@@ -1118,6 +1165,7 @@ class App:
             self.mixer.mutes[i] = False
             self.mixer.solos[i] = False
             self.mixer.volumes[i] = 1.0
+        self._update_dim()
 
     # ---------- speed / key ----------
     def _update_practice_labels(self):
@@ -1178,17 +1226,20 @@ class App:
         return chordlib.uses_flats(key, self.mixer.semitones) if key else False
 
     def _update_key_label(self):
+        parts = []
         d = self.chord_data
-        if not d or not d.get("key"):
-            self.songkey_lbl.config(text="")
-            return
-        k = d["key"]
-        txt = f"Key {chordlib.key_label(k)}"
-        if self.key_target:
-            txt += f"  →  {chordlib.key_label(k, self.key_target)}"
-        if d.get("bpm"):
-            txt += f"   ·   {int(round(d['bpm'] * self.speed_target))} BPM"
-        self.songkey_lbl.config(text=txt)
+        if d and d.get("key"):
+            k = d["key"]
+            key = f"Key {chordlib.key_label(k)}"
+            if self.key_target:
+                key += f" → {chordlib.key_label(k, self.key_target)}"
+            parts.append(key)
+            if d.get("bpm"):
+                parts.append(f"{int(round(d['bpm'] * self.speed_target))} BPM")
+        if self.current:
+            parts.append(f"{len(self.current['stems'])} stems")
+            parts.append(fmt_time(self.mixer.duration_seconds))
+        self.songkey_lbl.config(text="   ·   ".join(parts))
 
     def _load_chords(self, item):
         self.chord_data = chordlib.load(item["folder"])
@@ -1224,10 +1275,11 @@ class App:
         return tk.Menu(self.root, tearoff=0, bg=PANEL2, fg=TEXT, activebackground=ACCENT,
                        activeforeground="#0d1020", font=(FONT, 10))
 
-    def lyrics_menu(self):
-        if not self.current or not self.lyrics_btn.enabled:
+    def _fill_lyrics_menu(self, m):
+        if not self.current or self.lyrics_busy:
+            m.add_command(label="Working on the lyrics..." if self.lyrics_busy else "Pick a song first",
+                          state="disabled")
             return
-        m = self._menu()
         if self.lyrics_data:
             src = self.lyrics_data.get("source", "")
             if src:
@@ -1249,8 +1301,6 @@ class App:
         else:
             m.add_command(label="Get lyrics (online, or from the vocals)", command=lambda: self.get_lyrics("auto"))
             m.add_command(label="Write from the vocals (AI)", command=lambda: self.get_lyrics("transcribe"))
-        b = self.lyrics_btn
-        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
 
     def get_lyrics(self, mode):
         if not self.current or self.lyrics_busy:
@@ -1285,7 +1335,7 @@ class App:
         else:
             import subprocess
             subprocess.Popen(["open", "-t", str(f)] if sys.platform == "darwin" else ["xdg-open", str(f)])
-        self.job_lbl.config(text="Edit and save the lyrics file, then choose ♪ Lyrics > Reload after editing.")
+        self.job_lbl.config(text="Edit and save the lyrics file, then choose Lyrics options > Reload after editing.")
 
     def reload_lyrics(self):
         if self.current:
@@ -1320,35 +1370,73 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     # ---------- tabs ----------
-    def tabs_menu(self):
-        if not self.current or not self.tabs_btn.enabled:
-            return
-        m = self._menu()
-        stems = self.current["stems"]
-        if "bass" in stems:
-            m.add_command(label="Bass tab", command=lambda: self.open_tab("bass", "bass", "lead"))
-        if "guitar" in stems:
-            m.add_command(label="Guitar tab: lead line / solos", command=lambda: self.open_tab("guitar", "guitar", "lead"))
-            m.add_command(label="Guitar tab: all notes (chords too)", command=lambda: self.open_tab("guitar", "guitar", "all"))
-        b = self.tabs_btn
-        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+    TAB_CHOICES = {"bass": ("bass", "bass", "lead"), "lead": ("guitar", "guitar", "lead"),
+                   "all": ("guitar", "guitar", "all")}
 
-    def open_tab(self, stem, instrument, mode):
+    def _tab_choice(self, key):
+        self.tab_choice = key
+        self.tab_seg.select(key)
+        self._refresh_tabs_view()
+
+    def _refresh_tabs_view(self):
+        """Show the tab for the chosen part, or a button to find its notes."""
+        import tabs as tablib
+        for w in self.tab_area.winfo_children():
+            w.destroy()
+        self.tab_panel = None
+        if not self.current:
+            return
+        stem, instrument, mode = self.TAB_CHOICES[self.tab_choice]
+        has_stem = stem in self.current["stems"]
+        cached = tablib.load_notes(self.current["folder"], stem) if has_stem else None
+        for b in self.tab_btns:
+            b.set_enabled(bool(cached))
+        if cached and cached.get("notes"):
+            from tabview import TabPanel
+            self.tab_panel = TabPanel(self.tab_area, self, stem, instrument, mode, cached["notes"],
+                                      self.current["title"], FONT, bg=PANEL, toolbar=False)
+            self.tab_panel.pack(fill="both", expand=True)
+            return
+        box = tk.Frame(self.tab_area, bg=PANEL)
+        box.place(relx=0.5, rely=0.45, anchor="center")
+        if not has_stem:
+            msg = f"This song has no {stem} stem (it was split with 4 stems)."
+            tk.Label(box, text=msg, bg=PANEL, fg=MUTED, font=(FONT, 11)).pack()
+            return
+        if cached is not None and not cached.get("notes"):
+            tk.Label(box, text=f"No {stem} notes were found in this song.", bg=PANEL, fg=MUTED,
+                     font=(FONT, 11)).pack()
+            return
+        if self.tabs_busy:
+            tk.Label(box, text=f"Finding the {stem} notes...", bg=PANEL, fg=TEXT, font=(FONT, 12, "bold")).pack()
+            tk.Label(box, text="About a minute the first time.", bg=PANEL, fg=MUTED, font=(FONT, 10)).pack()
+            return
+        tk.Label(box, text=f"Turn the {stem} part into tab", bg=PANEL, fg=TEXT, font=(FONT, 13, "bold")).pack()
+        tk.Label(box, text="The AI finds the notes in the stem and picks comfortable frets.\n"
+                           "It takes about a minute the first time.", bg=PANEL, fg=MUTED, font=(FONT, 10),
+                 justify="center").pack(pady=(4, 12))
+        FlatButton(box, f"Find the {stem} notes", lambda: self.open_tab(stem, instrument, mode),
+                   primary=True).pack()
+
+    def open_tab(self, stem, instrument, mode, popout=False):
+        if not self.current or stem not in self.current["stems"]:
+            return
         key = (stem, mode)
-        if key in self.tab_windows and self.tab_windows[key].running:
+        if popout and key in self.tab_windows and self.tab_windows[key].running:
             self.tab_windows[key].lift()
             return
         import tabs as tablib
         cached = tablib.load_notes(self.current["folder"], stem)
         if cached:
-            self._show_tab(stem, instrument, mode, cached["notes"])
+            self._show_tab(stem, instrument, mode, cached["notes"], popout=popout)
             return
         if self.tabs_busy:
             return
         self.tabs_busy = True
-        self.tabs_btn.set_enabled(False)
+        self._tab_popout_pending = popout
         folder = self.current["folder"]
         self.job_lbl.config(text=f"Finding the {stem} notes (about a minute the first time)...")
+        self._refresh_tabs_view()
 
         def work():
             try:
@@ -1360,13 +1448,27 @@ class App:
                 self.events.put(("tabs_error", str(e)))
         threading.Thread(target=work, daemon=True).start()
 
-    def _show_tab(self, stem, instrument, mode, notes):
-        from tabview import TabWindow
+    _tab_popout_pending = False
+
+    def _show_tab(self, stem, instrument, mode, notes, popout=False):
+        self.tabs_busy = False
+        self._refresh_tabs_view()
         if not notes:
-            messagebox.showinfo(APP_NAME, f"No {stem} notes were found in this song.")
+            if popout:
+                messagebox.showinfo(APP_NAME, f"No {stem} notes were found in this song.")
             return
-        w = TabWindow(self.root, self, stem, instrument, mode, notes, self.current["title"], FONT)
-        self.tab_windows[(stem, mode)] = w
+        if popout:
+            from tabview import TabWindow
+            w = TabWindow(self.root, self, stem, instrument, mode, notes, self.current["title"], FONT)
+            self.tab_windows[(stem, mode)] = w
+
+    def _tab_popout(self):
+        stem, instrument, mode = self.TAB_CHOICES[self.tab_choice]
+        self.open_tab(stem, instrument, mode, popout=True)
+
+    def _tab_export(self, kind):
+        if self.tab_panel is not None:
+            (self.tab_panel.export_midi if kind == "midi" else self.tab_panel.export_text)()
 
     # ---------- video ----------
     def _video_path(self):
@@ -1377,18 +1479,12 @@ class App:
         return None
 
     def _update_video_btn(self):
-        has = self._video_path() is not None
-        can_get = bool(self.current and self.current.get("video_page"))
-        if has:
-            self.video_btn.config(text="▣  Video")
-        elif can_get:
-            self.video_btn.config(text="▣  Get video")
-        else:
-            self.video_btn.config(text="▣  No video")
-        self.video_btn.set_enabled((has or can_get) and not self.video_busy)
+        pass  # the video is opened from the "Show on screen" menu
 
     def show_video(self):
-        if not self.current or not self.video_btn.enabled:
+        if not self.current or self.video_busy:
+            return
+        if not (self._video_path() or self.current.get("video_page")):
             return
         if self.video_win is not None:
             self.video_win.lift()
@@ -1496,10 +1592,14 @@ class App:
         if not self.dragging_pos:
             self.pos_scale.set(m.position_seconds)
         shown = self.pos_scale.get() if self.dragging_pos else m.position_seconds
-        self.time_lbl.config(text=f"{fmt_time(shown)} / {fmt_time(m.duration_seconds)}")
-        self.play_btn.config(text="❚❚  Pause" if m.playing else "▶  Play")
+        self.time_lbl.config(text=fmt_time(shown))
+        self.play_btn.config(text="❚❚" if m.playing else "▶")
         self.lane.draw(shown, m.semitones, self._flats())
-        if self.lyrics_data:
+        self._update_meters()
+        if self.lyrics_data and self.current_view == "mixer":
+            k = lyricslib.karaoke_at(self.lyrics_data, shown)
+            self.mix_lyric.show(k[0], k[1]) if k else self.mix_lyric.show([], 0)
+        if self.lyrics_data and self.current_view == "lyrics":
             prev, _cur, n1, n2 = lyricslib.lines_around(self.lyrics_data, shown)
             for w, txt in zip((self.lyr_prev, self.lyr_n1, self.lyr_n2), (prev, n1, n2)):
                 if w.cget("text") != txt:
@@ -1507,6 +1607,28 @@ class App:
             k = lyricslib.karaoke_at(self.lyrics_data, shown)
             if k is not None:
                 self.lyr_cur_big.show(k[0], k[1])
+
+    def _update_meters(self):
+        """Level meters on the channel strips, from the audio being played."""
+        import numpy as np
+        m = self.mixer
+        if not self.stem_rows or m.data is None:
+            return
+        if m.playing:
+            a = min(m.pos, m.length - 1)
+            block = m.data[:, a:a + 2048]
+            if block.shape[1] > 0:
+                rms = np.sqrt(np.mean(block ** 2, axis=(1, 2))) * m.gains() * m.master
+                db = 20 * np.log10(np.maximum(rms, 1e-6))
+                new = np.clip((db + 48) / 48, 0, 1)
+            else:
+                new = np.zeros(len(self.stem_rows))
+        else:
+            new = np.zeros(len(self.stem_rows))
+        for i, r in enumerate(self.stem_rows):
+            lv = max(float(new[i]), self.levels[i] * 0.75)
+            self.levels[i] = lv
+            r["strip"].set_level(lv)
 
     def export_mix(self):
         if not self.current or not self.export_btn.enabled:

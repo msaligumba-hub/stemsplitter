@@ -1,4 +1,4 @@
 {
-  "version": "1.8",
-  "notes": "- Videoke highlight: lyrics light up word by word as they're sung (panel, video and lyrics window)\n- AI matches online lyrics' words to the singing (automatic with an NVIDIA card, or from the Lyrics menu)"
+  "version": "1.9",
+  "notes": "- New, simpler look: song list on the left, play controls at the bottom\n- Mixer, Lyrics and Tabs views, with the chord lane always visible\n- Mixing-desk faders with level meters\n- Add song and Settings windows; Show on screen and Export menus\n- Search, rename and delete songs in the library"
 }
