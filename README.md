@@ -14,12 +14,24 @@ A Windows app that splits songs into separate instrument tracks (vocals, drums, 
 - Export your own practice mix (e.g. "no guitar") as MP3 or WAV
 - Updates itself automatically
 
-## Install
+## Install on Windows
 1. Download `StemSplitter-Setup-x.x.exe` from [Releases](https://github.com/msaligumba-hub/stemsplitter/releases/latest).
 2. Run it. If Windows shows "Windows protected your PC", click **More info → Run anyway** (the installer isn't code-signed).
-3. The installer sets up Python and the AI engine (about 3.5 GB download, 10–30 minutes).
+3. The installer sets up Python and the AI engine (10–30 minutes).
 
-Requires Windows 10/11 (64-bit). An NVIDIA GPU is strongly recommended.
+Windows 10/11, 64-bit. With an NVIDIA graphics card splitting takes seconds; without one it runs on the
+processor (a few minutes per song with "Fast").
+
+## Install on Mac (Apple Silicon: M1 or newer)
+Open **Terminal** (Applications → Utilities), paste this line and press Return:
+
+```
+curl -fsSL https://raw.githubusercontent.com/msaligumba-hub/stemsplitter/main/install_mac.sh | bash
+```
+
+It takes a few minutes, then opens the app. Afterwards, find **Stem Splitter** in the Applications folder
+inside your home folder (drag it to the Dock to keep it handy). Updates install from inside the app.
+Intel Macs aren't supported.
 
 ## Notes
 - The RoFormer models are licensed for non-commercial use.

@@ -75,7 +75,9 @@ def device_info() -> tuple[str, str]:
     if torch.cuda.is_available():
         name = torch.cuda.get_device_name(0)
         return "cuda", f"GPU: {name}"
-    return "cpu", "CPU only (no NVIDIA GPU detected, separation will be slow)"
+    if sys.platform == "darwin" and getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps", "GPU: Apple Silicon"
+    return "cpu", "CPU only (no supported GPU found): splitting is slower, Fast mode recommended"
 
 
 def load_audio(path: str, samplerate: int) -> np.ndarray:
@@ -187,6 +189,26 @@ class Separator:
         """Split one song. Returns the folder containing the stem WAV files."""
         cancel = cancel or threading.Event()
         title = title or Path(song_path).stem
+        try:
+            return self._separate(song_path, out_root, model_name, quality, status, progress,
+                                  cancel, title, source)
+        except Cancelled:
+            raise
+        except Exception as e:
+            # Apple GPU can't run every step yet: retry on the CPU, and stay there
+            if self.device != "mps":
+                raise
+            status(f"Apple GPU couldn't run this step, retrying on the CPU ({e.__class__.__name__})...")
+            self.device, self.device_label = "cpu", "CPU (Apple GPU fallback)"
+            self._models.clear()
+            if self._roformer is not None:
+                self._roformer.release()
+                self._roformer = None
+            return self._separate(song_path, out_root, model_name, quality, status, progress,
+                                  cancel, title, source)
+
+    def _separate(self, song_path, out_root, model_name, quality, status, progress, cancel,
+                  title, source) -> Path:
         if model_name == "roformer_6s":
             return self._separate_roformer(song_path, out_root, quality[1], status, progress,
                                            cancel, title, source)

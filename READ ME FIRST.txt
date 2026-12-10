@@ -1,4 +1,4 @@
-STEM SPLITTER 1.5
+STEM SPLITTER 1.6
 =================
 Splits songs into separate instrument tracks (stems) and lets you
 practice with them: mute, solo, change volumes, loop a section, and
@@ -125,8 +125,9 @@ IF SOMETHING GOES WRONG
 -----------------------
 - YouTube links stop working: YouTube changes often. Run
   "Update YouTube support.bat" and try again.
-- Says "CPU only" at the top: update your NVIDIA driver, then run
-  setup.bat again.
+- Says "CPU only" at the top: if your PC has an NVIDIA card, update
+  its driver and run setup.bat again. Without an NVIDIA card the app
+  still works on the processor; "Fast" mode is chosen for you.
 - "Ran out of memory": close games or video editors, or use a Fast option.
 - The app won't open: run "Stem Splitter (show errors).bat" to see the
   error. Errors are also saved to  %APPDATA%\StemSplitter\error_log.txt

@@ -25,7 +25,7 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 RELEASES_URL = f"https://github.com/{REPO}/releases/latest"
 
 # App files the updater may replace (never .venv, settings, or your songs)
-UPDATE_EXTS = {".py", ".txt", ".bat", ".ico", ".json", ".md"}
+UPDATE_EXTS = {".py", ".txt", ".bat", ".ico", ".json", ".md", ".sh", ".icns"}
 SKIP_DIRS = {".github", "installer", ".venv", "__pycache__"}
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -98,6 +98,15 @@ def apply(app_dir: Path, status=lambda s: None) -> bool:
 
 def restart(app_dir: Path, needs_libraries: bool):
     """Start the updated app (after installing new libraries if needed)."""
+    if sys.platform == "darwin":
+        if needs_libraries:
+            # installs the new libraries, then reopens the app by itself
+            subprocess.Popen(["/bin/bash", str(app_dir / "install_mac.sh"), "--update"],
+                             cwd=str(app_dir), start_new_session=True)
+        else:
+            subprocess.Popen([sys.executable, str(app_dir / "app.py")], cwd=str(app_dir),
+                             start_new_session=True)
+        return
     if sys.platform != "win32":
         subprocess.Popen([sys.executable, str(app_dir / "app.py")], cwd=str(app_dir))
         return

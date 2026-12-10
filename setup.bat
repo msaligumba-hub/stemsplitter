@@ -14,7 +14,7 @@ echo.
 if /i "%MODE%"=="/update" (
   echo  Installing the new libraries needed by this update...
 ) else (
-  echo  First install downloads about 3.5 GB [AI engine with GPU support].
+  echo  First install downloads about 1-3.5 GB [AI engine; more with an NVIDIA card].
   echo  This can take 10-30 minutes. Please keep this window open.
 )
 echo.
@@ -43,7 +43,7 @@ if not defined PY (
   echo      2. Then run setup.bat again.
   echo.
   start "" "https://www.python.org/downloads/windows/"
-  pause
+  if not defined CI pause
   exit /b 1
 )
 echo  Using: %PY%
@@ -57,9 +57,20 @@ echo.
 echo  [1/3] Updating installer...
 "%VPY%" -m pip install --upgrade pip --quiet || goto :fail
 
+rem ---- NVIDIA card? Then the GPU engine, otherwise the much smaller CPU engine ----
+set "TORCH_INDEX=https://download.pytorch.org/whl/cpu"
+set "TORCH_KIND=CPU"
+where nvidia-smi >nul 2>&1 && set "TORCH_INDEX=https://download.pytorch.org/whl/cu121" && set "TORCH_KIND=NVIDIA GPU"
+if "%TORCH_KIND%"=="CPU" (
+  powershell -NoProfile -Command "if ((Get-CimInstance Win32_VideoController).Name -match 'NVIDIA') { exit 0 } else { exit 1 }" >nul 2>&1 && set "TORCH_INDEX=https://download.pytorch.org/whl/cu121" && set "TORCH_KIND=NVIDIA GPU"
+)
+rem keep an engine that is already installed
+"%VPY%" -c "import torch, sys; sys.exit(0 if torch.version.cuda else 1)" >nul 2>&1 && set "TORCH_INDEX=https://download.pytorch.org/whl/cu121" && set "TORCH_KIND=NVIDIA GPU"
+
 echo.
-echo  [2/3] Installing PyTorch with NVIDIA GPU support...
-"%VPY%" -m pip install torch==2.5.1 torchaudio==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121 || goto :fail
+echo  [2/3] Installing the AI engine for: %TORCH_KIND%
+if "%TORCH_KIND%"=="CPU" echo        No NVIDIA graphics card found, so the smaller CPU version is used.
+"%VPY%" -m pip install torch==2.5.1 torchaudio==2.5.1 torchvision==0.20.1 --index-url %TORCH_INDEX% || goto :fail
 
 echo.
 echo  [3/3] Installing AI models code, YouTube support, video and audio libraries...
@@ -100,5 +111,5 @@ echo.
 echo  [!] Setup stopped because of an error (see the messages above).
 echo      Check your internet connection and run setup.bat again.
 echo.
-pause
+if not defined CI pause
 exit /b 1

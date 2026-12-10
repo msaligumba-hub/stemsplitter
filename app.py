@@ -16,7 +16,14 @@ from pathlib import Path
 APP_NAME = "Stem Splitter"
 APP_VERSION = "1.5"
 HERE = Path(__file__).resolve().parent
-CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "StemSplitter"
+if sys.platform == "win32":
+    CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "StemSplitter"
+elif sys.platform == "darwin":
+    CONFIG_DIR = Path.home() / "Library" / "Application Support" / "StemSplitter"
+else:
+    CONFIG_DIR = Path.home() / ".config" / "StemSplitter"
+# Apple GPU: let the few operations it can't do run on the CPU instead of failing
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 CONFIG_FILE = CONFIG_DIR / "settings.json"
 LOG_FILE = CONFIG_DIR / "error_log.txt"
 
@@ -80,7 +87,7 @@ STEM_COLORS = {
     "vocals": "#ff7aa8", "drums": "#ffb347", "bass": "#7bd88f",
     "guitar": "#ff6b5b", "piano": "#6cb8ff", "other": "#b392f0",
 }
-FONT = "Segoe UI"
+FONT = "Segoe UI" if sys.platform == "win32" else ("Helvetica Neue" if sys.platform == "darwin" else "DejaVu Sans")
 
 
 def fmt_time(sec: float) -> str:
@@ -549,8 +556,10 @@ class App:
         kind = ev[0]
         if kind == "engine":
             self.separator = ev[1]
-            gpu = self.separator.device == "cuda"
+            gpu = self.separator.device in ("cuda", "mps")
             self.device_lbl.config(text=self.separator.device_label, fg=("#7bd88f" if gpu else "#ffb347"))
+            if not gpu and not self.settings.get("model_set_by_user"):
+                self.model_var.set("Fast: 6 stems, Demucs")
             if self.job_queue and not self.worker:
                 self._run_jobs()
         elif kind == "engine_error":
@@ -674,6 +683,7 @@ class App:
     def _save_choice(self):
         self.settings["model"] = self.model_var.get()
         self.settings["quality"] = self.quality_var.get()
+        self.settings["model_set_by_user"] = True
         save_settings(self.settings)
 
     def add_songs(self):
@@ -893,6 +903,12 @@ class App:
         Path(target).mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(target)
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.Popen(["open", target])
+        else:
+            import subprocess
+            subprocess.Popen(["xdg-open", target])
 
     # ---------- mixer ----------
     def load_song(self, item: dict):

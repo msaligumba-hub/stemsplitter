@@ -1,4 +1,4 @@
 {
-  "version": "1.5",
-  "notes": "- Speed control (50-150%) without changing pitch\n- Key change (transpose up/down 6 semitones)\n- Automatic chord, key and BPM detection with a scrolling chord lane\n- Press C in the video window to show chords over the video"
+  "version": "1.6",
+  "notes": "- Mac version for Apple Silicon (M1 or newer)\n- PCs without an NVIDIA card get a much smaller, CPU-only setup and Fast mode by default\n- Automatic tests on Mac and Windows for every release"
 }

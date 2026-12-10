@@ -1,0 +1,151 @@
+"""
+End-to-end check run by GitHub on a real Mac and a Windows PC (no NVIDIA card).
+Usage: python tests/smoke_test.py <app folder>
+Every step prints PASS/FAIL as a GitHub annotation; exits 1 if anything failed.
+"""
+import json
+import os
+import sys
+import threading
+import time
+import traceback
+
+APP = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
+sys.path.insert(0, APP)
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+WORK = os.path.join(os.path.expanduser("~"), "stemsplitter-smoke")
+os.makedirs(WORK, exist_ok=True)
+failed = []
+state = {}
+
+
+def step(name, fn):
+    t = time.time()
+    try:
+        info = fn()
+        print(f"::notice title=PASS {name}::{time.time() - t:.0f}s {info or ''}", flush=True)
+    except Exception as e:
+        failed.append(name)
+        tb = traceback.format_exc().replace("\n", "%0A")
+        print(f"::error title=FAIL {name}::{e.__class__.__name__}: {e}%0A{tb[-1500:]}", flush=True)
+
+
+def make_song():
+    import numpy as np
+    import soundfile as sf
+    sr, bpm = 44100, 90
+    beat = 60 / bpm
+    prog = [[7, 11, 2], [2, 6, 9], [4, 7, 11], [0, 4, 7]] * 2
+    n = int(len(prog) * 4 * beat * sr) + sr
+    y = np.zeros(n)
+    for i, pcs in enumerate(prog):
+        for b in range(4):
+            st = int((i * 4 + b) * beat * sr)
+            tt = np.arange(int(beat * sr)) / sr
+            for pc in pcs:
+                f = 261.63 * 2 ** (pc / 12)
+                y[st:st + len(tt)] += 0.08 * np.sin(2 * np.pi * f * tt) * np.exp(-tt * 2)
+            y[st:st + 2000] += 0.3 * np.random.randn(2000) * np.exp(-np.arange(2000) / 300)
+            y[st:st + len(tt)] += 0.15 * np.sin(2 * np.pi * 65.4 * 2 ** (pcs[0] / 12) * tt)
+    path = os.path.join(WORK, "Smoke Song.wav")
+    sf.write(path, np.stack([y, y], 1).astype("float32") * 0.7, sr)
+    state["song"] = path
+    return f"{n / sr:.0f}s"
+
+
+def imports():
+    import torch, separator, mixer, chords, online, roformer_engine, updater  # noqa
+    sep = separator.Separator()
+    state["sep"] = sep
+    return f"torch {torch.__version__}, device: {sep.device_label}"
+
+
+def split(model, quality):
+    def run():
+        sep = state["sep"]
+        out = sep.separate(state["song"], os.path.join(WORK, "out"), model, quality,
+                           status=lambda s: None, progress=lambda p: None,
+                           title=f"Smoke {model}")
+        stems = json.load(open(os.path.join(out, "stems.json")))["stems"]
+        assert len(stems) == 6, stems
+        state["folder"], state["stems"] = str(out), stems
+        return f"stems: {', '.join(stems)} on {sep.device}"
+    return run
+
+
+def chords_step():
+    import chords
+    r = chords.analyze(state["folder"], state["stems"])
+    return f"key {chords.key_label(r['key'])}, {len(r['chords'])} chord segments, {r['bpm']} BPM"
+
+
+def speed_key():
+    from mixer import Mixer
+    m = Mixer()
+    m.load(state["folder"], state["stems"])
+    data = m.render(0.8, -2)
+    m.apply(data, 0.8, -2)
+    m.seek_seconds(5.0)
+    assert abs(m.position_seconds - 5.0) < 0.01
+    out = os.path.join(WORK, "mix.mp3")
+    m.export(out)
+    m.close()
+    return f"rendered {m.length / m.sr:.1f}s buffer, exported {os.path.getsize(out) // 1024} KB"
+
+
+def online_step():
+    import online
+    opts = online._ydl_opts()
+    assert "js_runtimes" in opts and os.path.exists(opts["js_runtimes"]["deno"]["path"]), "deno missing"
+    assert opts.get("ffmpeg_location") and os.path.exists(opts["ffmpeg_location"]), "ffmpeg missing"
+    t = online._spotify_track_from_page("<title>Way Maker - song and lyrics by Leeland | Spotify</title>")
+    assert t["title"] == "Leeland - Way Maker"
+    return "yt-dlp, deno, ffmpeg OK"
+
+
+def video_step():
+    import cv2
+    import numpy as np
+    from PIL import Image  # noqa
+    p = os.path.join(WORK, "v.mp4")
+    w = cv2.VideoWriter(p, cv2.VideoWriter_fourcc(*"mp4v"), 30, (320, 180))
+    for i in range(30):
+        w.write(np.full((180, 320, 3), i * 8, np.uint8))
+    w.release()
+    c = cv2.VideoCapture(p)
+    ok, _ = c.read()
+    assert ok
+    return f"opencv {cv2.__version__}"
+
+
+def gui_step():
+    import tkinter as tk
+    import video  # noqa  (the floating video window)
+    try:
+        from tkinterdnd2 import TkinterDnD
+        root = TkinterDnD.Tk()
+        dnd = "with drag-and-drop"
+    except Exception as e:
+        root = tk.Tk()
+        dnd = f"without drag-and-drop ({e.__class__.__name__})"
+    root.update()
+    root.destroy()
+    return f"Tk {tk.TkVersion} {dnd}"
+
+
+step("imports and device", imports)
+step("make test song", make_song)
+step("Fast split (Demucs 6 stems)", split("htdemucs_6s", (1, 2)))
+if os.environ.get("SMOKE_SKIP_BEST") != "1":
+    step("Best split (RoFormer, 2 passes)", split("roformer_6s", (1, 2)))
+step("chord detection", chords_step)
+step("speed and key change", speed_key)
+step("YouTube/Spotify support", online_step)
+step("video support", video_step)
+step("window toolkit", gui_step)
+
+summary = os.environ.get("GITHUB_STEP_SUMMARY")
+if summary:
+    with open(summary, "a") as f:
+        f.write(f"### Smoke test: {'all passed' if not failed else 'FAILED: ' + ', '.join(failed)}\n")
+sys.exit(1 if failed else 0)

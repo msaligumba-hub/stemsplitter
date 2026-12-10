@@ -1,0 +1,37 @@
+# Apple Silicon Macs (installed by install_mac.sh)
+torch>=2.13,<3
+torchaudio
+torchvision
+demucs==4.0.1
+# audio-separator's own libraries (it is installed separately, without the
+# "diffq" library, which would need Apple's developer tools to build)
+beartype>=0.18.5,<0.19
+einops>=0.7
+julius>=0.2
+librosa>=0.10
+ml_collections
+numpy>=2
+onnx-weekly
+onnx2torch-py313>=1.6
+onnxruntime>=1.17
+packaging
+pydub>=0.25
+pyyaml
+requests>=2
+resampy>=0.4
+rotary-embedding-torch>=0.6.1,<0.7
+samplerate==0.1.0
+scipy>=1.13,<2
+six
+soundfile>=0.12.1
+tqdm
+# app
+audioread
+sounddevice>=0.4.6
+tkinterdnd2
+imageio-ffmpeg
+yt-dlp[default]
+deno
+opencv-python-headless
+pillow
+pedalboard

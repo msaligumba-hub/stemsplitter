@@ -7,7 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or Path.home()) / "StemSplitter"
+if sys.platform == "win32":
+    DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or Path.home()) / "StemSplitter"
+elif sys.platform == "darwin":
+    DATA_DIR = Path.home() / "Library" / "Application Support" / "StemSplitter"
+else:
+    DATA_DIR = Path.home() / ".local" / "share" / "StemSplitter"
 MODELS_DIR = DATA_DIR / "models"
 DOWNLOADS_DIR = DATA_DIR / "downloads"
 BIN_DIR = DATA_DIR / "bin"

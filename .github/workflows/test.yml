@@ -1,0 +1,40 @@
+name: Test on Mac and Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest   # Apple Silicon
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install like a user would
+        env:
+          STEMSPLITTER_SOURCE: ${{ github.workspace }}
+        run: bash install_mac.sh
+      - name: Check the app was created
+        run: |
+          test -x "$HOME/Applications/Stem Splitter.app/Contents/MacOS/StemSplitter"
+          test -f "$HOME/Applications/Stem Splitter.app/Contents/Resources/icon.icns"
+      - name: Smoke test
+        run: |
+          APP="$HOME/Library/Application Support/StemSplitter/app"
+          "$APP/.venv/bin/python" tests/smoke_test.py "$APP"
+
+  windows-no-nvidia:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install like Setup.exe does
+        shell: cmd
+        run: call setup.bat /auto
+      - name: Check the CPU engine was chosen
+        shell: cmd
+        run: .venv\Scripts\python.exe -c "import torch; print(torch.__version__); assert not torch.version.cuda"
+      - name: Smoke test
+        shell: cmd
+        run: .venv\Scripts\python.exe tests\smoke_test.py .

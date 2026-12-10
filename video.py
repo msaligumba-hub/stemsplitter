@@ -80,7 +80,10 @@ class VideoWindow:
     def set_fullscreen(self, on: bool):
         self.fullscreen = on
         self.top.attributes("-fullscreen", on)
-        self.label.config(cursor="none" if on else "")
+        try:
+            self.label.config(cursor="none" if on else "")
+        except tk.TclError:
+            pass
 
     def toggle_fullscreen(self):
         self.set_fullscreen(not self.fullscreen)

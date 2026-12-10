@@ -95,6 +95,11 @@ class RoformerEngine:
                 mdxc_params={"segment_size": 256, "override_model_segment_size": False,
                              "batch_size": 1, "overlap": overlap, "pitch_shift": 0},
             )
+            if self.device == "cpu":
+                import torch
+
+                sep.torch_device = sep.torch_device_cpu or torch.device("cpu")
+                sep.torch_device_mps = None
             sep.load_model(model_filename=model)
             self._seps[model] = sep
         return self._seps[model]

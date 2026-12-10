@@ -21,7 +21,9 @@ jobs:
         run: |
           $j = Get-Content version.json -Raw | ConvertFrom-Json
           "version=$($j.version)" >> $env:GITHUB_OUTPUT
-          Set-Content -Path release_notes.md -Value $j.notes
+          $mac = "``curl -fsSL https://raw.githubusercontent.com/msaligumba-hub/stemsplitter/main/install_mac.sh | bash``"
+          $body = "$($j.notes)`n`n**Windows:** download StemSplitter-Setup-$($j.version).exe below and run it.`n`n**Mac (Apple Silicon):** open Terminal and paste:`n`n$mac"
+          Set-Content -Path release_notes.md -Value $body
 
       - name: Install Inno Setup
         shell: pwsh
