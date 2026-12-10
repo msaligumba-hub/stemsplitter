@@ -118,6 +118,17 @@ def video_step():
     return f"opencv {cv2.__version__}"
 
 
+def version_step():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("app_under_test", os.path.join(APP, "app.py"))
+    src = open(os.path.join(APP, "app.py"), encoding="utf-8").read()
+    assert 'APP_VERSION = _read_version()' in src, "app version must come from version.json"
+    v = json.load(open(os.path.join(APP, "version.json")))["version"]
+    import updater
+    assert updater.parse_version(v) > (0,), v
+    return f"version.json says {v}"
+
+
 def gui_step():
     import tkinter as tk
     import video  # noqa  (the floating video window)
@@ -142,6 +153,7 @@ step("chord detection", chords_step)
 step("speed and key change", speed_key)
 step("YouTube/Spotify support", online_step)
 step("video support", video_step)
+step("version number", version_step)
 step("window toolkit", gui_step)
 
 summary = os.environ.get("GITHUB_STEP_SUMMARY")

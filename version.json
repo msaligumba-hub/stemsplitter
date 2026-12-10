@@ -1,4 +1,4 @@
 {
-  "version": "1.6",
-  "notes": "- Mac version for Apple Silicon (M1 or newer)\n- PCs without an NVIDIA card get a much smaller, CPU-only setup and Fast mode by default\n- Automatic tests on Mac and Windows for every release"
+  "version": "1.6.1",
+  "notes": "- Fixes the version number (1.6 showed as 1.5 and kept offering the same update)"
 }

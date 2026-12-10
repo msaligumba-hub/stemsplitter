@@ -14,8 +14,19 @@ import traceback
 from pathlib import Path
 
 APP_NAME = "Stem Splitter"
-APP_VERSION = "1.5"
 HERE = Path(__file__).resolve().parent
+
+
+def _read_version() -> str:
+    """The app's version comes from version.json, the same file the updater
+    compares against on GitHub, so the two can never disagree."""
+    try:
+        return str(json.loads((HERE / "version.json").read_text(encoding="utf-8"))["version"])
+    except Exception:
+        return "0"
+
+
+APP_VERSION = _read_version()
 if sys.platform == "win32":
     CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "StemSplitter"
 elif sys.platform == "darwin":
