@@ -23,7 +23,11 @@ const srv = spawn("python3", ["-m", "http.server", "8800", "--bind", "127.0.0.1"
 await new Promise((r) => setTimeout(r, 1000));
 const browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
 let failed = false;
-const check = (name, ok, info) => { console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${info}`); if (!ok) failed = true; };
+const check = (name, ok, info) => {
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${info}`);
+  console.log(`::${ok ? "notice" : "error"} title=${ok ? "PASS" : "FAIL"} ${name}::${String(info).replace(/\n/g, " ").slice(0, 900)}`);
+  if (!ok) failed = true;
+};
 try {
   const page = await browser.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
