@@ -543,19 +543,87 @@ class App:
 
         self.lane = ChordLane(mix)
         self.lane.pack(fill="x", padx=14, pady=(0, 6))
-        lyr = tk.Frame(mix, bg=PANEL)
-        lyr.pack(fill="x", padx=14)
-        self.lyric_cur = tk.Label(lyr, text="", bg=PANEL, fg=TEXT, font=(FONT, 13, "bold"), anchor="w")
-        self.lyric_cur.pack(fill="x")
-        self.lyric_next = tk.Label(lyr, text="", bg=PANEL, fg=MUTED, font=(FONT, 10), anchor="w")
-        self.lyric_next.pack(fill="x")
 
         tk.Frame(mix, bg=LINE, height=1).pack(fill="x", padx=14, pady=(4, 0))
         self.rows_frame = tk.Frame(mix, bg=PANEL)
-        self.rows_frame.pack(fill="both", expand=True, padx=14, pady=8)
+        self.rows_frame.pack(fill="x", padx=14, pady=8)
         self.empty_lbl = tk.Label(self.rows_frame, text="Split a song or pick one from the library\nto see its instruments here.",
                                   bg=PANEL, fg=MUTED, font=(FONT, 11), justify="center")
-        self.empty_lbl.pack(expand=True)
+        self.empty_lbl.pack(expand=True, pady=20)
+
+        # Lyrics panel: fills the space under the instruments
+        self.lyr_panel = tk.Frame(mix, bg=PANEL2)
+        self.lyr_panel.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+        bar = tk.Frame(self.lyr_panel, bg=PANEL2)
+        bar.pack(fill="x", padx=10, pady=(6, 0))
+        tk.Label(bar, text="LYRICS", bg=PANEL2, fg=MUTED, font=(FONT, 8, "bold")).pack(side="left")
+        self.lyr_window_btn = FlatButton(bar, "⤢  Lyrics window", self.open_lyrics_window)
+        self.lyr_window_btn.config(font=(FONT, 9), pady=3)
+        self.lyr_window_btn.pack(side="right")
+        self.lyr_get_btn = FlatButton(bar, "Get lyrics", lambda: self.get_lyrics("auto"))
+        self.lyr_get_btn.config(font=(FONT, 9), pady=3)
+        body = tk.Frame(self.lyr_panel, bg=PANEL2)
+        body.pack(fill="both", expand=True)
+        inner = tk.Frame(body, bg=PANEL2)
+        inner.place(relx=0.5, rely=0.5, anchor="center")
+        self.lyr_prev = tk.Label(inner, text="", bg=PANEL2, fg="#5d6475", font=(FONT, 12))
+        self.lyr_cur_big = tk.Label(inner, text="", bg=PANEL2, fg=TEXT, font=(FONT, 20, "bold"))
+        self.lyr_n1 = tk.Label(inner, text="", bg=PANEL2, fg=MUTED, font=(FONT, 13))
+        self.lyr_n2 = tk.Label(inner, text="", bg=PANEL2, fg="#5d6475", font=(FONT, 12))
+        self._lyr_rows = None
+        body.bind("<Configure>", self._fit_lyrics_panel)
+        self.lyrics_win = None
+        self._set_lyrics_panel(None)
+
+    def _fit_lyrics_panel(self, e):
+        """Show as many lyric lines as fit: current only, then + next, then all four."""
+        for w in (self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2):
+            w.config(wraplength=max(200, e.width - 60))
+        big = max(14, min(28, e.height // 6))
+        self.lyr_cur_big.config(font=(FONT, big, "bold"))
+        if e.height >= 150:
+            rows = (self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2)
+        elif e.height >= 80:
+            rows = (self.lyr_cur_big, self.lyr_n1)
+        else:
+            rows = (self.lyr_cur_big,)
+        if rows != self._lyr_rows:
+            for w in (self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2):
+                w.pack_forget()
+            for w in rows:
+                w.pack(pady=1)
+            self._lyr_rows = rows
+
+    def _set_lyrics_panel(self, data):
+        """Show the lyric lines, or a hint and a Get lyrics button."""
+        if data:
+            self.lyr_get_btn.pack_forget()
+            self.lyr_window_btn.pack(side="right")
+            self.lyr_n1.config(text="")
+        else:
+            self.lyr_window_btn.pack_forget()
+            for w in (self.lyr_prev, self.lyr_cur_big, self.lyr_n2):
+                w.config(text="")
+            if self.current:
+                self.lyr_get_btn.pack(side="right")
+                self.lyr_cur_big.config(text="")
+                self.lyr_n1.config(text="")
+                self.lyr_prev.config(text="")
+                self.lyr_cur_big.config(text="No lyrics for this song yet")
+            else:
+                self.lyr_get_btn.pack_forget()
+                self.lyr_n1.config(text="")
+
+    def open_lyrics_window(self):
+        if not self.current or not self.lyrics_data:
+            return
+        if self.lyrics_win is not None and self.lyrics_win.running:
+            self.lyrics_win.lift()
+            return
+        from video import LyricsWindow
+        keys = {"<space>": self.toggle_play, "<Left>": lambda: self.skip(-5), "<Right>": lambda: self.skip(5)}
+        self.lyrics_win = LyricsWindow(self.root, self.current["title"], self._current_lyrics,
+                                       self._current_chord_text, keys)
 
     # ---------- engine ----------
     def _start_engine(self):
@@ -648,7 +716,7 @@ class App:
             self.job_bar["value"] = 0
             if self.current and os.path.normcase(self.current["folder"]) == os.path.normcase(ev[1]):
                 self.lyrics_data = ev[2]
-                self.lyric_next.config(text="")
+                self._set_lyrics_panel(ev[2])
                 if self.video_win is not None:
                     self.video_win.set_lyrics_visible(True)
             self.job_lbl.config(text="Lyrics ready (" + ev[2].get("source", "") + ").")
@@ -995,8 +1063,10 @@ class App:
             w.close()
         self.tab_windows = {}
         self.lyrics_data = lyricslib.load(item["folder"])
-        self.lyric_cur.config(text="")
-        self.lyric_next.config(text="" if self.lyrics_data else "No lyrics yet: click ♪ Lyrics to get them.")
+        if self.lyrics_win is not None:
+            self.lyrics_win.close()
+            self.lyrics_win = None
+        self._set_lyrics_panel(self.lyrics_data)
         self.lyrics_btn.set_enabled(not self.lyrics_busy)
         self.tabs_btn.set_enabled(any(s in item["stems"] for s in ("bass", "guitar")) and not self.tabs_busy)
         self._build_rows()
@@ -1011,7 +1081,7 @@ class App:
         for i, stem in enumerate(self.mixer.names):
             color = STEM_COLORS.get(stem, ACCENT)
             row = tk.Frame(self.rows_frame, bg=PANEL)
-            row.pack(fill="x", pady=5)
+            row.pack(fill="x", pady=3)
             tk.Frame(row, bg=color, width=6, height=34).pack(side="left")
             tk.Label(row, text=STEM_LABELS.get(stem, stem.title()), bg=PANEL, fg=TEXT,
                      font=(FONT, 11, "bold"), width=9, anchor="w").pack(side="left", padx=(10, 6))
@@ -1161,6 +1231,8 @@ class App:
             if src:
                 m.add_command(label=f"From: {src[:60]}", state="disabled")
                 m.add_separator()
+            m.add_command(label="Open lyrics window (for a projector or TV)", command=self.open_lyrics_window)
+            m.add_separator()
             m.add_command(label="Show earlier (0.25 s)", command=lambda: self.nudge_lyrics(-0.25))
             m.add_command(label="Show later (0.25 s)", command=lambda: self.nudge_lyrics(0.25))
             m.add_separator()
@@ -1212,6 +1284,7 @@ class App:
     def reload_lyrics(self):
         if self.current:
             self.lyrics_data = lyricslib.load(self.current["folder"])
+            self._set_lyrics_panel(self.lyrics_data)
 
     def _current_lyrics(self):
         if not self.lyrics_data:
@@ -1399,11 +1472,10 @@ class App:
         self.play_btn.config(text="❚❚  Pause" if m.playing else "▶  Play")
         self.lane.draw(shown, m.semitones, self._flats())
         if self.lyrics_data:
-            cur, nxt = lyricslib.line_at(self.lyrics_data, shown)
-            if self.lyric_cur.cget("text") != cur:
-                self.lyric_cur.config(text=cur)
-            if self.lyric_next.cget("text") != nxt:
-                self.lyric_next.config(text=nxt)
+            lines = lyricslib.lines_around(self.lyrics_data, shown)
+            for w, txt in zip((self.lyr_prev, self.lyr_cur_big, self.lyr_n1, self.lyr_n2), lines):
+                if w.cget("text") != txt:
+                    w.config(text=txt)
 
     def export_mix(self):
         if not self.current or not self.export_btn.enabled:
@@ -1448,6 +1520,8 @@ class App:
         self.close_video()
         for w in list(self.tab_windows.values()):
             w.close()
+        if self.lyrics_win is not None:
+            self.lyrics_win.close()
         self.mixer.close()
         self.root.destroy()
 

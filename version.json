@@ -1,4 +1,4 @@
 {
-  "version": "1.7",
-  "notes": "- Lyrics: timed lyrics from the internet, or written by AI from the vocals, shown karaoke-style on the video\n- Tabs: bass lines and guitar solos turned into tab, synced to playback, with MIDI and text export\n- Smaller buttons in the mixer header"
+  "version": "1.7.1",
+  "notes": "- Lyrics panel fills the space under the instruments (previous, current and next lines)\n- Lyrics window: big lyrics on a black screen for the projector, for songs without a video"
 }

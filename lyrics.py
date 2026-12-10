@@ -116,6 +116,31 @@ def line_at(data: dict, t: float) -> tuple[str, str]:
     return cur, nxt
 
 
+def lines_around(data: dict, t: float) -> tuple[str, str, str, str]:
+    """(previous, current, next, the one after) at song time t, for the lyrics panel."""
+    if not data:
+        return "", "", "", ""
+    t = t - data.get("offset", 0.0)
+    lines = [l for l in data["lines"]]
+    idx = -1
+    for i, (start, _w) in enumerate(lines):
+        if start <= t:
+            idx = i
+        else:
+            break
+    cur = lines[idx][1] if idx >= 0 else ""
+    if idx >= 0 and idx + 1 < len(lines) and lines[idx + 1][0] - lines[idx][0] > 15 and t - lines[idx][0] > 8:
+        cur = ""
+    prev = ""
+    for j in range(idx - 1, -1, -1):
+        if lines[j][1]:
+            prev = lines[j][1]
+            break
+    nxt = [w for _s, w in lines[idx + 1:] if w][:2]
+    nxt += [""] * (2 - len(nxt))
+    return prev, cur, nxt[0], nxt[1]
+
+
 # ---------------- online (LRCLIB) ----------------
 def clean_title(title: str) -> str:
     t = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", title)            # (Official Video), [Live]
